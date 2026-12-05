@@ -1,14 +1,18 @@
 extends KinematicBody
-# Third-person runner: WASD / arrows, Space jump, Shift run. Coyote time + jump buffer.
+# Third-person runner. v1.2: no sprint (naturally fast), slide with stamina, snappier feel.
 
 signal jumped
 signal landed(impact)
 
-const CROUCH = 3.0
-const WALK = 8.0
-const RUN = 10.5
+const CROUCH = 4.0
+const WALK = 10.0
 const JUMP = 11.0
 const GRAV = 30.0
+const SLIDE_BOOST = 15.0
+const SLIDE_TIME = 0.9
+const SLIDE_DRAIN = 34.0
+const SLIDE_MIN = 12.0
+const STAM_REGEN = 28.0
 
 var vel = Vector3.ZERO
 var cam_yaw = 0.0
@@ -26,9 +30,14 @@ var bot_dir = Vector3.ZERO
 var bot_jump = false
 var bot_run = false
 var bot_crouch = false
+var bot_slide = false
 var crouching = false
-var sprint_on = false
-var sprint_prev = false
+var sliding = false
+var slide_t = 0.0
+var slide_dir = Vector3.ZERO
+var stamina = 100.0
+var regen_delay = 0.0
+var air_slide_t = 0.0
 var cs
 var cap
 var step_acc = 0.0
@@ -86,19 +95,39 @@ func _approach(cur, target, step):
 		return target
 	return cur + d / l * step
 
+func _low_profile(on):
+	if on:
+		cap.height = 0.3
+		cs.translation = Vector3(0, 0.55, 0)
+		model.scale = Vector3(1.1, 0.55, 1.1)
+	else:
+		cap.height = 1.0
+		cs.translation = Vector3(0, 0.9, 0)
+		model.scale = Vector3(1, 1, 1)
+
 func _set_crouch(c):
 	if c == crouching:
 		return
 	crouching = c
 	if c:
-		cap.height = 0.3
-		cs.translation = Vector3(0, 0.55, 0)
-		model.scale = Vector3(1, 0.72, 1)
+		_low_profile(true)
 		G.sfx("crouch")
 	else:
-		cap.height = 1.0
-		cs.translation = Vector3(0, 0.9, 0)
-		model.scale = Vector3(1, 1, 1)
+		_low_profile(false)
+
+func _start_slide():
+	sliding = true
+	slide_t = 0.0
+	air_slide_t = 0.0
+	var hv = Vector3(vel.x, 0, vel.z)
+	slide_dir = hv.normalized() if hv.length() > 0.1 else Vector3(-sin(cam_yaw), 0, -cos(cam_yaw))
+	_low_profile(true)
+	G.sfx("whoosh", rand_range(0.95, 1.08))
+
+func _end_slide():
+	sliding = false
+	if not crouching:
+		_low_profile(false)
 
 func _edge_ok(p):
 	var hit = get_world().direct_space_state.intersect_ray(p + Vector3(0, 0.35, 0), p + Vector3(0, -0.5, 0), [self])
@@ -108,14 +137,14 @@ func _physics_process(delta):
 	if not enabled:
 		return
 	var move = Vector3.ZERO
-	var run = false
 	var jump_now = false
 	var want_crouch = false
+	var want_slide = false
 	if bot:
 		move = bot_dir
-		run = bot_run
 		jump_now = bot_jump
 		want_crouch = bot_crouch
+		want_slide = bot_slide
 	else:
 		var ix = 0.0
 		var iz = 0.0
@@ -130,36 +159,48 @@ func _physics_process(delta):
 		var fwd = Vector3(-sin(cam_yaw), 0, -cos(cam_yaw))
 		var right = Vector3(cos(cam_yaw), 0, -sin(cam_yaw))
 		move = fwd * iz + right * ix
-		var sp = G.key_down("sprint")
-		if G.s.sprint_toggle:
-			if sp and not sprint_prev:
-				sprint_on = not sprint_on
-			if move.length() < 0.01:
-				sprint_on = false
-			run = sprint_on
-		else:
-			run = sp
-		sprint_prev = sp
 		jump_now = G.key_down("jump")
 		want_crouch = G.key_down("crouch")
-	_set_crouch(want_crouch)
-	if crouching:
-		run = false
-		sprint_on = false
+		want_slide = G.key_down("slide")
 	if move.length() > 1.0:
 		move = move.normalized()
 	if move.length() > 0.01:
 		moved = true
-	var speed = RUN if run else (CROUCH if crouching else WALK)
-	var target = move * speed
 	var on_floor = is_on_floor()
-	var accel = 75.0 if on_floor else 28.0
-	var h = Vector3(vel.x, 0, vel.z)
+	# ----- slide -----
+	if sliding:
+		slide_t += delta
+		stamina = max(0.0, stamina - SLIDE_DRAIN * delta)
+		regen_delay = 1.0
+		if not on_floor:
+			air_slide_t += delta
+		else:
+			air_slide_t = 0.0
+		var sp = lerp(SLIDE_BOOST, WALK, clamp(slide_t / SLIDE_TIME, 0.0, 1.0))
+		if move.length() > 0.01:
+			slide_dir = slide_dir.linear_interpolate(move, clamp(2.5 * delta, 0, 1)).normalized()
+		vel.x = slide_dir.x * sp
+		vel.z = slide_dir.z * sp
+		if not want_slide or stamina <= 0.0 or (air_slide_t > 0.45 and not on_floor):
+			_end_slide()
+	else:
+		regen_delay -= delta
+		if regen_delay <= 0.0:
+			stamina = min(100.0, stamina + STAM_REGEN * delta)
+		_set_crouch(want_crouch)
+		if want_slide and not crouching and on_floor and stamina > SLIDE_MIN and Vector2(vel.x, vel.z).length() > 5.0:
+			_start_slide()
+	# ----- horizontal move -----
+	var speed = CROUCH if crouching else WALK
+	var target = move * speed
+	var accel = 70.0 if on_floor else 26.0
 	if move.length() < 0.01 and not on_floor:
 		accel = 6.0
-	h = _approach(h, target, accel * delta)
-	vel.x = h.x
-	vel.z = h.z
+	if not sliding:
+		var h = Vector3(vel.x, 0, vel.z)
+		h = _approach(h, target, accel * delta)
+		vel.x = h.x
+		vel.z = h.z
 	if on_floor:
 		coyote = 0.12
 	else:
@@ -175,6 +216,8 @@ func _physics_process(delta):
 		buffer = 0.0
 		coyote = 0.0
 		moved = true
+		if sliding:
+			_end_slide()  # slide-jump keeps the momentum already in vel
 		emit_signal("jumped")
 		G.sfx("jump", rand_range(0.95, 1.05))
 	vel.y -= GRAV * delta
@@ -214,10 +257,10 @@ func _physics_process(delta):
 		var hs = Vector2(vel.x, vel.z).length()
 		if hs > 1.0:
 			step_acc += hs * delta
-			var stride = 1.7 if crouching else (2.6 if hs > 9.0 else 2.2)
+			var stride = 1.7 if (crouching or sliding) else 2.4
 			if step_acc > stride:
 				step_acc = 0.0
-				if crouching:
+				if crouching or sliding:
 					G.sfx("csstep", rand_range(0.9, 1.1), -4.0)
 				else:
 					G.sfx("step", rand_range(0.9, 1.15), -3.0)

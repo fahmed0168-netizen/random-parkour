@@ -45,6 +45,13 @@ var prog_bar
 var toast_lbl
 var flash
 var fps_lbl
+var hp_card
+var hp_bar
+var hp_lbl
+var stam_card
+var stam_bar
+var npc_card
+var npc_lbl
 var win_labels = {}
 var settings_from = "menu"
 var menu_col
@@ -55,6 +62,7 @@ var tab_bodies = []
 var tab_btns = []
 var custom_widgets = {}
 var custom_params_label
+var npc_tog
 
 func _ready():
 	pause_mode = Node.PAUSE_MODE_PROCESS
@@ -371,17 +379,15 @@ func _build_menu():
 	ver.margin_top = -30
 	ver.margin_right = -18
 	s.add_child(ver)
-	var hint = _lbl("MOVE  ·  JUMP  ·  RUN  ·  CROUCH  ·  V CAMERA  ·  ESC PAUSE  (REBIND IN SETTINGS)", 13, Color("4d4740"), false, 3, Label.ALIGN_LEFT)
-	hint.set_anchors_and_margins_preset(Control.PRESET_BOTTOM_LEFT)
-	hint.margin_left = 18
-	hint.margin_top = -30
-	hint.margin_right = 800
-	s.add_child(hint)
 
 func _refresh_best():
 	var parts = []
 	for L in G.LEVELS:
-		if L.id != "custom":
+		if L.id == "custom":
+			continue
+		if L.id == "endless":
+			parts.append("ENDLESS %d" % G.best_score("endless"))
+		else:
 			parts.append("%s %s" % [L.name, G.fmt_time(G.best_time(L.id))])
 	var b = menu_col.get_node("best")
 	b.text = "BEST   " + "   ·   ".join(parts)
@@ -471,6 +477,15 @@ func _build_diff():
 	var sp = Control.new()
 	sp.rect_min_size = Vector2(0, 10)
 	v.add_child(sp)
+	var ccn = CenterContainer.new()
+	v.add_child(ccn)
+	var hbn = HBoxContainer.new()
+	hbn.add_constant_override("separation", 10)
+	ccn.add_child(hbn)
+	var nl = _lbl("NPC CHASER", 14, Color("a89e94"), false, 2, Label.ALIGN_LEFT)
+	hbn.add_child(nl)
+	npc_tog = _toggle(false, funcref(self, "_npc_toggled"))
+	hbn.add_child(npc_tog)
 	var cc2 = CenterContainer.new()
 	v.add_child(cc2)
 	var hb2 = HBoxContainer.new()
@@ -577,18 +592,38 @@ func _apply_level():
 		chips.gaps.text = "%d / 10" % int(c.diff)
 	else:
 		chips.gaps.text = "%d / 10" % int(L.diff)
-	chips.platforms.text = str(cnt)
-	chips.checkpoints.text = str(cps) if cps > 0 else "OFF"
-	var hz = []
-	if mv:
-		hz.append("MOVING")
-	if cr:
-		hz.append("CRUMBLE")
-	chips.hazards.text = " + ".join(hz) if hz.size() > 0 else "NONE"
-	chips.best.text = G.fmt_time(G.best_time(L.id)) if L.id != "custom" else "--"
+	if L.id == "endless":
+		chips.platforms.text = "INFINITE"
+		chips.checkpoints.text = "EVERY 8"
+		chips.hazards.text = "LAVA + SPINNERS"
+		chips.best.text = str(G.best_score("endless"))
+		chips.gaps.text = "RAMPS UP"
+	else:
+		chips.platforms.text = str(cnt)
+		chips.checkpoints.text = str(cps) if cps > 0 else "OFF"
+		var hz = []
+		if mv:
+			hz.append("MOVING")
+		if cr:
+			hz.append("CRUMBLE")
+		if L.id in ["medium", "hard"]:
+			hz.append("LAVA+SPIN")
+		elif L.id == "easy":
+			hz.append("LAVA")
+		chips.hazards.text = " + ".join(hz) if hz.size() > 0 else "NONE"
+		chips.best.text = G.fmt_time(G.best_time(L.id)) if L.id != "custom" else "--"
 	var cap = chips.gaps.get_parent().get_child(1)
 	cap.text = "DIFFICULTY"
+	var bcap = chips.best.get_parent().get_child(1)
+	bcap.text = "BEST SCORE" if L.id == "endless" else "BEST"
+	if npc_tog:
+		npc_tog.set_meta("on", G.s.npc.get(L.id, false))
+		_style_tog(npc_tog)
 	_update_preview()
+
+func _npc_toggled(v):
+	var L = G.LEVELS[level_i]
+	G.s.npc[L.id] = v
 
 func _diff_back():
 	G.sfx("click")
@@ -599,7 +634,7 @@ func _diff_start():
 	if L.id == "custom":
 		go("custom")
 		return
-	var p = {"id": L.id, "name": L.name, "diff": L.diff, "count": L.count, "cps": L.cps, "moving": L.moving, "crumble": L.crumble, "color": L.color}
+	var p = {"id": L.id, "name": L.name, "diff": L.diff, "count": L.count, "cps": L.cps, "moving": L.moving, "crumble": L.crumble, "color": L.color, "npc": G.s.npc.get(L.id, false)}
 	emit_signal("start_game", p)
 
 # ---------- custom ----------
@@ -635,6 +670,8 @@ func _build_custom():
 	rows.add_child(_row("Difficulty", sl2[0]))
 	rows.add_child(_row("Moving platforms", _toggle(c.moving, funcref(self, "_c_moving"))))
 	rows.add_child(_row("Crumbling platforms", _toggle(c.crumble, funcref(self, "_c_crumble"))))
+	rows.add_child(_row("Hazards (lava + spinners)", _toggle(c.hazards, funcref(self, "_c_hazards"))))
+	rows.add_child(_row("NPC chaser", _toggle(c.npc, funcref(self, "_c_npc"))))
 	var seed_e = _line_edit(str(c.seed), 160)
 	seed_e.placeholder_text = "RANDOM"
 	seed_e.connect("text_changed", self, "_c_seed")
@@ -665,6 +702,10 @@ func _c_moving(v):
 	G.s.custom.moving = v
 func _c_crumble(v):
 	G.s.custom.crumble = v
+func _c_hazards(v):
+	G.s.custom.hazards = v
+func _c_npc(v):
+	G.s.custom.npc = v
 func _c_seed(t):
 	G.s.custom.seed = t
 
@@ -677,7 +718,7 @@ func _custom_start():
 	G.save_settings()
 	var c = G.s.custom
 	var L = G.LEVELS[3]
-	var p = {"id": "custom", "name": "CUSTOM", "diff": c.diff, "count": c.count, "cps": c.cps if c.cp_on else 0, "moving": c.moving, "crumble": c.crumble, "color": L.color}
+	var p = {"id": "custom", "name": "CUSTOM", "diff": c.diff, "count": c.count, "cps": c.cps if c.cp_on else 0, "moving": c.moving, "crumble": c.crumble, "color": L.color, "npc": c.npc, "hazards": "all" if c.hazards else "none"}
 	var sd = str(c.seed).strip_edges()
 	if sd != "":
 		p["seed"] = sd.hash() if not sd.is_valid_integer() else int(sd)
@@ -736,7 +777,6 @@ func _build_settings():
 		kb.connect("pressed", self, "_listen", [act[0]])
 		key_btns[act[0]] = kb
 		c.add_child(_row(act[1], kb))
-	c.add_child(_row("Sprint toggle mode", _toggle(G.s.sprint_toggle, funcref(self, "_s_sprint"))))
 	var rd = _btn("Reset keys", "ghost", 170, 30, 14)
 	rd.connect("pressed", self, "_reset_keys")
 	c.add_child(_row("Defaults", rd))
@@ -819,8 +859,6 @@ func _s_invert(v):
 	G.s.invert = v
 func _s_fp(v):
 	G.s.fp = v
-func _s_sprint(v):
-	G.s.sprint_toggle = v
 func _s_fov(v):
 	G.s.fov = v
 func _s_full(v):
@@ -928,10 +966,12 @@ func _build_win():
 		vb.add_constant_override("separation", -2)
 		var val = _lbl("-", 26, Color("e6d9cc"), true, 1)
 		vb.add_child(val)
-		vb.add_child(_lbl(k.to_upper(), 11, Color("7d746b"), false, 4))
+		var cap2 = _lbl(k.to_upper(), 11, Color("7d746b"), false, 4)
+		vb.add_child(cap2)
 		pc.add_child(_pad(vb, 10, 8, 10, 8))
 		hb.add_child(pc)
 		win_labels[k] = val
+		win_labels[k + "_cap"] = cap2
 	body.add_child(_pad(hb, 20, 6, 20, 16))
 	var b1 = _btn("New course", "primary", 150, 44, 14)
 	b1.connect("pressed", self, "emit_signal", ["new_course"])
@@ -948,8 +988,24 @@ func _build_win():
 	body.add_child(_pad(h2, 20, 4, 20, 22))
 
 func show_win(t, falls, newbest, name, seed_v):
+	win_labels.title.text = "COURSE COMPLETE"
+	win_labels.time_cap.text = "TIME"
 	win_labels.sub.text = ("NEW BEST TIME  ·  " if newbest else "") + name
 	win_labels.time.text = G.fmt_time(t)
+	win_labels.falls.text = str(falls)
+	win_labels.seed.text = str(seed_v)
+	var sc = screens["win"]
+	fade_to("win")
+	var pnl = sc.get_child(1).get_child(0)
+	pnl.rect_pivot_offset = pnl.rect_size / 2
+	pnl.rect_scale = Vector2(0.9, 0.9)
+	G.anim(pnl, "rect_scale", Vector2(1, 1), 0.45, Tween.TRANS_BACK, Tween.EASE_OUT)
+
+func show_over(score_v, falls, newbest, seed_v):
+	win_labels.title.text = "CAUGHT!"
+	win_labels.sub.text = ("NEW BEST SCORE  ·  " if newbest else "") + "ENDLESS"
+	win_labels.time.text = str(score_v)
+	win_labels.time_cap.text = "PLATFORMS"
 	win_labels.falls.text = str(falls)
 	win_labels.seed.text = str(seed_v)
 	var sc = screens["win"]
@@ -1024,14 +1080,94 @@ func _build_hud():
 	fps_lbl.margin_top = -28
 	fps_lbl.margin_right = -16
 	hud.add_child(fps_lbl)
+	# health bar (top-left, under the time card)
+	hp_card = _card()
+	hp_card.rect_position = Vector2(16, 104)
+	var vh = VBoxContainer.new()
+	vh.add_constant_override("separation", 2)
+	vh.add_child(_lbl("HEALTH", 11, Color("8b8178"), false, 5, Label.ALIGN_LEFT))
+	hp_bar = ProgressBar.new()
+	hp_bar.max_value = 100.0
+	hp_bar.step = 0.1
+	hp_bar.value = 100.0
+	hp_bar.percent_visible = false
+	hp_bar.rect_min_size = Vector2(170, 8)
+	hp_bar.add_stylebox_override("bg", G.sbox(Color(0, 0, 0, 0.6), Color("332c33")))
+	hp_bar.add_stylebox_override("fg", G.sbox(Color("d0524a")))
+	vh.add_child(hp_bar)
+	hp_lbl = _lbl("100%", 14, Color("e4d9cd"), true, 1, Label.ALIGN_LEFT)
+	vh.add_child(hp_lbl)
+	hp_card.add_child(_pad(vh, 14, 7, 14, 8))
+	hud.add_child(hp_card)
+	# stamina bar (bottom center)
+	stam_card = _card()
+	stam_card.set_anchors_and_margins_preset(Control.PRESET_CENTER_BOTTOM)
+	stam_card.margin_left = -140
+	stam_card.margin_right = 140
+	stam_card.margin_top = -54
+	stam_card.margin_bottom = -16
+	var vs = VBoxContainer.new()
+	vs.add_constant_override("separation", 2)
+	stam_bar = ProgressBar.new()
+	stam_bar.max_value = 100.0
+	stam_bar.step = 0.1
+	stam_bar.value = 100.0
+	stam_bar.percent_visible = false
+	stam_bar.rect_min_size = Vector2(250, 7)
+	stam_bar.add_stylebox_override("bg", G.sbox(Color(0, 0, 0, 0.6), Color("332c33")))
+	stam_bar.add_stylebox_override("fg", G.sbox(Color("5aa7e8")))
+	vs.add_child(stam_bar)
+	stam_card.add_child(_pad(vs, 10, 8, 10, 9))
+	hud.add_child(stam_card)
+	# npc countdown card (top center)
+	npc_card = _card()
+	npc_card.set_anchors_and_margins_preset(Control.PRESET_CENTER_TOP)
+	npc_card.margin_left = -150
+	npc_card.margin_right = 150
+	npc_card.margin_top = 16
+	npc_card.margin_bottom = 70
+	var vn = VBoxContainer.new()
+	vn.add_constant_override("separation", -2)
+	npc_lbl = _lbl("NPC IN 0:00", 20, Color("e4d9cd"), true, 2)
+	vn.add_child(npc_lbl)
+	npc_card.add_child(_pad(vn, 16, 6, 16, 8))
+	npc_card.visible = false
+	hud.add_child(npc_card)
 
-func show_hud(total_cps):
+func show_hud(total_cps, npc_on = false, endless = false):
 	hud.visible = true
 	cp_lbl.text = "0 / %d" % total_cps if total_cps > 0 else "OFF"
 	time_lbl.text = "00:00.00"
 	falls_lbl.text = "FALLS 0"
 	prog_bar.value = 0
+	hp_bar.value = 100.0
+	hp_lbl.text = "100%"
+	stam_bar.value = 100.0
+	stam_card.modulate.a = 0.0
+	npc_card.visible = npc_on
+	if endless:
+		cp_lbl.text = "SCORE 0"
 	toast("READY", Color("d8cfc4"))
+
+func hud_vitals(hp, stamina, sliding):
+	hp_bar.value = hp
+	hp_lbl.text = "%d%%" % int(round(hp))
+	stam_bar.value = stamina
+	var want_a = 1.0 if (sliding or stamina < 99.9) else 0.0
+	if abs(stam_card.modulate.a - want_a) > 0.02:
+		stam_card.modulate.a = lerp(stam_card.modulate.a, want_a, 0.2)
+
+func npc_update(state, t):
+	if not npc_card.visible:
+		return
+	if state == "wait":
+		npc_lbl.text = "NPC IN %d:%02d" % [int(t) / 60, int(t) % 60]
+		npc_lbl.add_color_override("font_color", Color("e4d9cd"))
+	elif state == "rush":
+		npc_lbl.text = "IT'S COMING!"
+		npc_lbl.add_color_override("font_color", Color("ff6a55"))
+	else:
+		npc_lbl.text = ""
 
 func toast(text, col = null):
 	toast_lbl.text = text
@@ -1047,11 +1183,13 @@ func flash_red():
 	flash.modulate.a = 0.55
 	G.anim(flash, "modulate:a", 0.0, 0.6)
 
-func hud_update(t, falls, prog, cp, total):
+func hud_update(t, falls, prog, cp, total, endless = false, score_v = 0):
 	time_lbl.text = G.fmt_time(t)
 	falls_lbl.text = "FALLS %d" % falls
 	prog_bar.value = prog
-	if total > 0:
+	if endless:
+		cp_lbl.text = "SCORE %d" % score_v
+	elif total > 0:
 		cp_lbl.text = "%d / %d" % [cp, total]
 	if G.s.fps:
 		fps_lbl.text = "%d FPS" % Engine.get_frames_per_second()

@@ -11,6 +11,14 @@ var shots_dir = ""
 var shot_step = 0
 var shot_t = 0.0
 var ctest = ""
+var stest = false
+var hazshot = false
+var hz_t = 0.0
+var nptest = false
+var st_max = 0.0
+var st_min = 100.0
+var st_phase = 0
+var np_deaths0 = 0
 var botlvl = ""
 var botseed = 1
 var bt = 0.0
@@ -37,6 +45,13 @@ func _ready():
 			botseed = int(a.substr(7))
 		if a.begins_with("--crouchtest="):
 			ctest = a.substr(13)
+		if a == "--hazshot":
+			hazshot = true
+			shot_step = 99
+		if a == "--slidetest":
+			stest = true
+		if a == "--npctest":
+			nptest = true
 
 func start_game(p, keep_seed = false):
 	params = p.duplicate()
@@ -56,10 +71,12 @@ func start_game(p, keep_seed = false):
 	add_child(game)
 	game.connect("checkpoint", self, "_on_cp")
 	game.connect("finished", self, "_on_finished")
+	game.connect("game_over", self, "_on_over")
 	game.connect("respawned", self, "_on_respawn")
 	game.connect("message", self, "_on_msg")
+	game.connect("hurt", self, "_on_hurt")
 	ui.hide_all()
-	ui.show_hud(game.course.cps.size())
+	ui.show_hud(game.course.cps.size(), game.npc_on, game.endless)
 	Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
 
 func _on_msg(t):
@@ -73,10 +90,18 @@ func _on_respawn(f):
 
 func _on_finished(t, f):
 	var nb = false
-	if params.id != "custom":
+	if params.id != "custom" and params.id != "endless":
 		nb = G.set_best(params.id, t)
 	Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 	ui.show_win(t, f, nb, params.name, params.seed)
+
+func _on_over(score, f):
+	var nb = G.set_best_score("endless", score)
+	Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+	ui.show_over(score, f, nb, params.seed)
+
+func _on_hurt(amount):
+	ui.flash_red()
 
 func restart():
 	var p = params.duplicate()
@@ -150,25 +175,112 @@ func _bot(delta):
 		for l in G.LEVELS:
 			if l.id == botlvl:
 				L = l
-		start_game({"id": L.id, "name": L.name, "diff": L.diff, "count": L.count, "cps": L.cps, "moving": L.moving and not OS.get_cmdline_args().has("--static"), "crumble": L.crumble and not OS.get_cmdline_args().has("--static"), "color": L.color, "seed": botseed})
+		var st = OS.get_cmdline_args().has("--static")
+		start_game({"id": L.id, "name": L.name, "diff": L.diff, "count": L.count, "cps": L.cps, "moving": L.moving and not st, "crumble": L.crumble and not st, "color": L.color, "seed": botseed, "hazards": "none" if st else ""})
 		game.bot = true
 		game.player.bot = true
 		Engine.time_scale = 4.0
 		return
 	if game.done:
-		print("BOT FINISHED ", botlvl, " time=", game.elapsed, " falls=", game.falls)
+		print("BOT FINISHED ", botlvl, " time=", game.elapsed, " falls=", game.falls, " score=", game.score)
+		get_tree().quit()
+	elif botlvl == "endless" and game.elapsed > 60:
+		print("ENDLESSTEST idx=", game.bot_idx, " score=", game.score, " gen=", game.course.plats.size(), " falls=", game.falls, " hp=", game.hp)
 		get_tree().quit()
 	elif game.elapsed > 250 or game.falls > 10:
 		print("BOT FAILED ", botlvl, " idx=", game.bot_idx, " falls=", game.falls)
 		get_tree().quit()
 
+func _stest(delta):
+	if game == null:
+		var L = G.LEVELS[0]
+		start_game({"id": "easy", "name": "EASY", "diff": 2.0, "count": 25, "cps": 0, "moving": false, "crumble": false, "color": L.color, "seed": 5, "hazards": "none"})
+		game.player.bot = true
+		Engine.time_scale = 2.0
+		return
+	var p = game.player
+	p.bot_dir = Vector3(0, 0, -1)
+	bt += delta
+	if bt > 1.0 and bt < 2.5:
+		p.bot_slide = true
+	else:
+		p.bot_slide = false
+	st_max = max(st_max, Vector2(p.vel.x, p.vel.z).length())
+	st_min = min(st_min, p.stamina)
+	if bt > 4.5:
+		print("SLIDETEST maxspeed=%.2f staminamin=%.1f stamina_now=%.1f" % [st_max, st_min, p.stamina])
+		get_tree().quit()
+
+func _nptest(delta):
+	if game == null:
+		var L = G.LEVELS[0]
+		start_game({"id": "easy", "name": "EASY", "diff": 2.0, "count": 25, "cps": 2, "moving": false, "crumble": false, "color": L.color, "seed": 5, "hazards": "none", "npc": true})
+		game.bot = true
+		game.player.bot = true
+		game.npc_t = 4.0
+		Engine.time_scale = 4.0
+		return
+	if game.elapsed > 90 or game.done:
+		print("NPCTEST done=", game.done, " t=", game.elapsed, " deaths_hp=", game.hp, "")
+		print("NPCTEST2 falls=", game.falls, " hp=", game.hp, " wave=", game.npc_wave, " state=", game.npc_state, " botidx=", game.bot_idx)
+		get_tree().quit()
+
+func _hazshot(delta):
+	if game == null:
+		start_game({"id": "hard", "name": "HARD", "diff": 9.0, "count": 40, "cps": 3, "moving": true, "crumble": true, "color": Color.white, "seed": 11, "npc": true})
+		game.player.bot = true
+		game.npc_t = 3.0
+		return
+	if hz_t == 0.0:
+		hz_t = 0.001
+	else:
+		hz_t += delta
+	if hz_t == 0.001:
+		var tgt = -1
+		for i in range(1, game.course.plats.size()):
+			if game.course.plats[i].get("hazard", "") == "spinner":
+				tgt = i
+				break
+		var tl = -1
+		for i in range(1, game.course.plats.size()):
+			if game.course.plats[i].get("hazard", "") == "lava":
+				tl = i
+				break
+		print("HAZ spinner=", tgt, " lava=", tl)
+		var use = tgt if OS.get_cmdline_args().has("--spin") else (tl if tl > 0 else tgt)
+		game.player.translation = game.plats[use].to_global(Vector3(0, 1.0, game.course.plats[use].get("lava_z", 0.0)))
+		game.player.vel = Vector3.ZERO
+		game.yaw = 0.0
+		game.pitch = -0.35
+	if hz_t > 0.6 and hz_t < 0.7:
+		print("HAZ lava hp=", game.hp, " onfloor=", game.player.is_on_floor())
+		_snap("20_lava")
+		game.npc_t = 0.01
+	if hz_t > 2.6 and hz_t < 2.7:
+		game.player.translation = game.course.plats[1].pos + Vector3(0, 0.3, 0)
+		game.yaw = atan2(-(game.course.plats[2].pos.x), -(game.course.plats[2].pos.z))
+		game.hp = 100
+		game.npc_node.translation = game.course.plats[0].pos + Vector3(0, 1.6, 0) if game.npc_node else Vector3.ZERO
+	if hz_t > 3.4:
+		_snap("21_npc")
+		print("HAZ hp=", game.hp, " npc=", game.npc_state)
+		get_tree().quit()
+
 func _process(delta):
+	if hazshot:
+		_hazshot(delta)
 	if botlvl != "":
 		_bot(delta)
 	if ctest != "":
 		_ctest(delta)
+	if stest:
+		_stest(delta)
+	if nptest:
+		_nptest(delta)
 	if game and not paused:
-		ui.hud_update(game.elapsed, game.falls, game.progress, game.active_cp + 1, game.cp_list.size())
+		ui.hud_update(game.elapsed, game.falls, game.progress, game.active_cp + 1, game.cp_list.size(), game.endless, game.score)
+		ui.hud_vitals(game.hp, game.player.stamina, game.player.sliding)
+		ui.npc_update(game.npc_state, game.npc_t)
 	if shots_dir != "":
 		_shots(delta)
 
@@ -214,6 +326,13 @@ func _shots(delta):
 				shot_step = 5
 		5:
 			if shot_t > 1.0:
+				ui.level_i = 4
+				ui._apply_level()
+				shot_t = 0
+				shot_step = 15
+		15:
+			if shot_t > 0.5:
+				_snap("05b_endless")
 				ui.level_i = 1
 				ui._apply_level()
 				shot_t = 1.0

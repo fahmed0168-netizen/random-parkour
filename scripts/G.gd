@@ -1,7 +1,7 @@
 extends Node
 # Global helpers: settings, fonts, styles, synthesized sounds, level table.
 
-const VERSION = "1.1.0"
+const VERSION = "1.2.0"
 const RED = Color("c0392b")
 const GOLD = Color("c9a24a")
 const TEXT = Color("cfc6bd")
@@ -13,15 +13,18 @@ const LEVELS = [
 	{"id": "medium", "name": "MEDIUM", "tag": "KEEP YOUR BALANCE", "diff": 5.0, "count": 40, "cps": 3, "moving": true, "crumble": true, "color": Color("d9a441")},
 	{"id": "hard", "name": "HARD", "tag": "NO MERCY", "diff": 9.0, "count": 60, "cps": 2, "moving": true, "crumble": true, "color": Color("d0524a")},
 	{"id": "custom", "name": "CUSTOM", "tag": "BUILD YOUR OWN", "diff": 5.0, "count": 40, "cps": 3, "moving": true, "crumble": true, "color": Color("8e7cc3")},
+	{"id": "endless", "name": "ENDLESS", "tag": "HOW FAR CAN YOU GO", "diff": 3.0, "count": 30, "cps": 0, "moving": true, "crumble": true, "color": Color("e07b39")},
 ]
 
 var s = {
 	"sens": 1.0, "fov": 75.0, "invert": false, "volume": 0.8, "fullscreen": false, "fps": false,
 	"bests": {},
-	"keys": {"fwd": KEY_W, "back": KEY_S, "left": KEY_A, "right": KEY_D, "jump": KEY_SPACE, "sprint": KEY_SHIFT, "crouch": KEY_C, "respawn": KEY_R, "view": KEY_V},
-	"sprint_toggle": false, "fp": false, "vsync": true, "fps_cap": 0, "view_dist": 250.0, "culling": true,
+	"scores": {},
+	"npc": {"easy": false, "medium": false, "hard": false, "custom": false, "endless": false},
+	"keys": {"fwd": KEY_W, "back": KEY_S, "left": KEY_A, "right": KEY_D, "jump": KEY_SPACE, "slide": KEY_SHIFT, "crouch": KEY_C, "respawn": KEY_R, "view": KEY_V},
+	"fp": false, "vsync": true, "fps_cap": 0, "view_dist": 250.0, "culling": true,
 	"fog": true, "msaa": 0, "brightness": 1.0, "decor": true, "filter": true, "quality": "HIGH",
-	"custom": {"cp_on": true, "cps": 3, "count": 40, "diff": 5.0, "moving": true, "crumble": true, "seed": ""},
+	"custom": {"cp_on": true, "cps": 3, "count": 40, "diff": 5.0, "moving": true, "crumble": true, "seed": "", "hazards": true, "npc": false},
 }
 var fonts = {}
 var sounds = {}
@@ -73,6 +76,16 @@ func set_best(id, t):
 	var b = best_time(id)
 	if b < 0 or t < b:
 		s.bests[id] = t
+		save_settings()
+		return true
+	return false
+
+func best_score(id):
+	return int(s.scores.get(id, 0))
+
+func set_best_score(id, sc):
+	if sc > best_score(id):
+		s.scores[id] = int(sc)
 		save_settings()
 		return true
 	return false
@@ -134,9 +147,9 @@ func grid_texture():
 	return t
 
 # ---------- sound ----------
-const SND = ["step0", "step1", "step2", "csstep", "jump", "land", "landh", "cp", "fall", "respawn", "win", "crumble", "click", "hover", "swap", "crouch", "toggle"]
-const ACTIONS = [["fwd", "Move forward"], ["back", "Move back"], ["left", "Move left"], ["right", "Move right"], ["jump", "Jump"], ["sprint", "Sprint"], ["crouch", "Crouch"], ["respawn", "Respawn"], ["view", "Switch camera"]]
-const DEFAULT_KEYS = {"fwd": KEY_W, "back": KEY_S, "left": KEY_A, "right": KEY_D, "jump": KEY_SPACE, "sprint": KEY_SHIFT, "crouch": KEY_C, "respawn": KEY_R, "view": KEY_V}
+const SND = ["step0", "step1", "step2", "csstep", "jump", "land", "landh", "cp", "fall", "respawn", "win", "crumble", "click", "hover", "swap", "crouch", "toggle", "hurt", "siren", "honk", "bonk", "whoosh"]
+const ACTIONS = [["fwd", "Move forward"], ["back", "Move back"], ["left", "Move left"], ["right", "Move right"], ["jump", "Jump"], ["slide", "Slide"], ["crouch", "Crouch"], ["respawn", "Respawn"], ["view", "Switch camera"]]
+const DEFAULT_KEYS = {"fwd": KEY_W, "back": KEY_S, "left": KEY_A, "right": KEY_D, "jump": KEY_SPACE, "slide": KEY_SHIFT, "crouch": KEY_C, "respawn": KEY_R, "view": KEY_V}
 var tex_cache = {}
 
 func key_down(action):
