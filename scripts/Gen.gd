@@ -149,9 +149,11 @@ static func step(state, d, kind = "", is_fin = false):
 			"stair":
 				type = "stair"
 				w = 6.0
-				l = 5.0
-				forced_dh = 0.5
-				forced_gap = 2.5
+				l = 7.0
+				# the first step of a stairwell is level with what leads into it, so a
+				# run cannot clip its face; the rise happens between the steps
+				forced_dh = 0.5 if prev_type == "stair" else 0.0
+				forced_gap = 2.0
 				forced_turn = rng.randf_range(-1.0, 1.0) * 0.12
 			"slidepad":
 				w = 5.0

@@ -20,6 +20,10 @@ var st_min = 100.0
 var st_phase = 0
 var np_deaths0 = 0
 var botlvl = ""
+var tour_dir = ""
+var tour_list = []
+var tour_i = 0
+var tour_t = 0.0
 var botseed = 1
 var bt = 0.0
 var ct_t = 0.0
@@ -41,6 +45,8 @@ func _ready():
 			shots_dir = a.substr(8)
 		if a.begins_with("--bot="):
 			botlvl = a.substr(6)
+		if a.begins_with("--tour="):
+			tour_dir = a.substr(7)
 		if a.begins_with("--seed="):
 			botseed = int(a.substr(7))
 		if a.begins_with("--crouchtest="):
@@ -275,6 +281,8 @@ func _hazshot(delta):
 func _process(delta):
 	if hazshot:
 		_hazshot(delta)
+	if tour_dir != "":
+		_tour(delta)
 	if botlvl != "":
 		_bot(delta)
 	if ctest != "":
@@ -291,10 +299,50 @@ func _process(delta):
 	if shots_dir != "":
 		_shots(delta)
 
+func _tour(delta):
+	# close-up shots of each new stage type: stand on it, look down the course, snap
+	if game == null:
+		start_game({"id": "hard", "name": "HARD", "diff": 7.0, "count": 90, "levels": 14, "cps": 4, "moving": false, "crumble": true, "color": Color("d0524a"), "seed": 7, "hazards": "all"})
+		var want = []
+		for i in range(game.course.plats.size()):
+			var d = game.course.plats[i]
+			var key = d.get("kind", "")
+			if key in ["checker", "tunnel", "corner", "stair", "hole", "crumble", "spin", "slidegap", "tilt"] and not (key in want):
+				want.append(key)
+				tour_list.append(i)
+		print("TOUR stages=", want)
+		return
+	tour_t += delta
+	if tour_t < 0.9:
+		return
+	tour_t = 0.0
+	if tour_i >= tour_list.size():
+		print("TOUR done")
+		get_tree().quit()
+		return
+	var idx = tour_list[tour_i]
+	_snap("%02d_%s" % [tour_i + 1, game.course.plats[idx].get("kind", "x")])
+	tour_i += 1
+	if tour_i >= tour_list.size():
+		print("TOUR done")
+		get_tree().quit()
+		return
+	var ni = tour_list[tour_i]
+	var p = game.course.plats[ni]
+	game.player.translation = p.pos + Vector3(0, p.size.y * 0.5 + 0.6, 0)
+	game.player.vel = Vector3.ZERO
+	var nx = game.course.plats[min(ni + 1, game.course.plats.size() - 1)]
+	var dd = nx.pos - p.pos
+	game.yaw = atan2(-dd.x, -dd.z)
+	game.pitch = -0.22
+	game.cam_dist = 8.0
+	game.best_idx = ni
+
 func _snap(name):
 	var img = get_viewport().get_texture().get_data()
 	img.flip_y()
-	img.save_png("%s/%s.png" % [shots_dir, name])
+	var dir = shots_dir if shots_dir != "" else tour_dir
+	img.save_png("%s/%s.png" % [dir, name])
 
 func _shots(delta):
 	shot_t += delta

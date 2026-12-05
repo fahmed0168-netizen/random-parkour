@@ -429,6 +429,7 @@ func _fell(manual = false):
 		var ti = min(bot_idx + 1, course.plats.size() - 1)
 		var tn = plats[ti] if ti < plats.size() else null
 		var rel = tn.to_local(player.translation) if tn != null else Vector3.ZERO
+		print("BOTNODE node=", tn.translation if tn != null else Vector3.ZERO, " data=", course.plats[ti].pos, " under=", _plat_under(player.translation), " nplats=", plats.size(), " pnull=", (plats[ti] == null) if ti < plats.size() else "oob")
 		print("BOTFELL idx=", bot_idx, " cur_type=", course.plats[bot_idx].type, " next_type=", course.plats[ti].type, " dh=", course.plats[ti].pos.y - course.plats[bot_idx].pos.y, " dist=", Vector2(course.plats[ti].pos.x - course.plats[bot_idx].pos.x, course.plats[ti].pos.z - course.plats[bot_idx].pos.z).length(), " size=", course.plats[ti].size, " fell_at_local=", rel)
 	hp -= 25.0
 	emit_signal("hurt", 25.0)
@@ -450,10 +451,12 @@ func _do_respawn():
 		var idx = cp_list[active_cp]
 		pos = course.plats[idx].pos
 		next_i = min(idx + 1, course.plats.size() - 1)
-	player.translation = pos + Vector3(0, 0.2, 0)
+	var spi = next_i - 1 if next_i > 0 else 0
+	player.translation = pos + Vector3(0, course.plats[spi].size.y * 0.5 + 0.35, 0)
 	player.vel = Vector3.ZERO
 	player.ride = Vector3.ZERO
 	bot_idx = 0 if (active_cp < 0 or active_cp >= cp_list.size()) else cp_list[active_cp]
+	best_idx = bot_idx
 	bot_stage_idx = -1
 	var dd = course.plats[next_i].pos - pos
 	yaw = atan2(-dd.x, -dd.z)
@@ -949,8 +952,8 @@ func _bot_think():
 	if player.is_on_floor() and l > 1.0:
 		var look = 0.10 + Vector2(player.vel.x, player.vel.z).length() * 0.022
 		var dh_next = course.plats[tgt_i].pos.y - course.plats[bot_idx].pos.y
-		if dh_next > 0.9:
-			look = max(look, 1.0)
+		if dh_next > 0.2:
+			look = max(look, 0.9)
 		var from = pp + dir * look + Vector3(0, 0.5, 0)
 		var to = from + Vector3(0, -1.5, 0)
 		var skip = [player]
