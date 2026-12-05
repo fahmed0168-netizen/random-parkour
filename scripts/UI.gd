@@ -49,6 +49,9 @@ var hp_card
 var hp_bar
 var hp_lbl
 var lvl_lbl
+var best_lbl
+var hud_lives = 5
+var studs_card
 var lives_lbl
 var studs_lbl
 var evt_card
@@ -1088,37 +1091,50 @@ func _build_hud():
 	hud.add_child(fps_lbl)
 	# health bar (top-left, under the time card)
 	hp_card = _card()
-	hp_card.rect_position = Vector2(16, 104)
+	hp_card.set_anchors_and_margins_preset(Control.PRESET_CENTER_BOTTOM)
+	hp_card.margin_left = -190
+	hp_card.margin_right = 190
+	hp_card.margin_top = -104
+	hp_card.margin_bottom = -62
 	var vh = VBoxContainer.new()
 	vh.add_constant_override("separation", 2)
-	vh.add_child(_lbl("HEALTH", 11, Color("8b8178"), false, 5, Label.ALIGN_LEFT))
 	hp_bar = ProgressBar.new()
 	hp_bar.max_value = 100.0
 	hp_bar.step = 0.1
 	hp_bar.value = 100.0
 	hp_bar.percent_visible = false
-	hp_bar.rect_min_size = Vector2(170, 8)
+	hp_bar.rect_min_size = Vector2(320, 16)
 	hp_bar.add_stylebox_override("bg", G.sbox(Color(0, 0, 0, 0.6), Color("332c33")))
-	hp_bar.add_stylebox_override("fg", G.sbox(Color("d0524a")))
+	hp_bar.add_stylebox_override("fg", G.sbox(Color("2fbf3f")))
 	vh.add_child(hp_bar)
-	hp_lbl = _lbl("100%", 14, Color("e4d9cd"), true, 1, Label.ALIGN_LEFT)
+	hp_lbl = _lbl("100%", 14, Color("e8e8ea"), true, 2)
 	vh.add_child(hp_lbl)
-	hp_card.add_child(_pad(vh, 14, 7, 14, 8))
+	hp_card.add_child(_pad(vh, 10, 6, 10, 7))
 	hud.add_child(hp_card)
 	# stage / lives / studs (top-left, under the health card)
 	var c3 = _card()
-	c3.rect_position = Vector2(16, 186)
+	c3.set_anchors_and_margins_preset(Control.PRESET_BOTTOM_LEFT)
+	c3.margin_left = 16
+	c3.margin_right = 250
+	c3.margin_top = -96
+	c3.margin_bottom = -16
 	var v3 = VBoxContainer.new()
-	v3.add_constant_override("separation", -1)
-	v3.add_child(_lbl("STAGE", 11, Color("8b8178"), false, 5, Label.ALIGN_LEFT))
-	lvl_lbl = _lbl("1", 24, Color("e4d9cd"), true, 1, Label.ALIGN_LEFT)
+	v3.add_constant_override("separation", -4)
+	lvl_lbl = _lbl("STAGE 1", 30, Color("ffffff"), true, 1, Label.ALIGN_LEFT)
 	v3.add_child(lvl_lbl)
-	lives_lbl = _lbl("LIVES 5", 12, Color("e0a44a"), false, 3, Label.ALIGN_LEFT)
-	v3.add_child(lives_lbl)
-	studs_lbl = _lbl("STUDS 0", 12, Color("c9a24a"), false, 3, Label.ALIGN_LEFT)
-	v3.add_child(studs_lbl)
-	c3.add_child(_pad(v3, 14, 8, 20, 9))
+	best_lbl = _lbl("HIGH SCORE 0", 12, Color("c8c8cc"), false, 2, Label.ALIGN_LEFT)
+	v3.add_child(best_lbl)
+	c3.add_child(_pad(v3, 16, 6, 18, 8))
 	hud.add_child(c3)
+	studs_card = _card()
+	studs_card.set_anchors_and_margins_preset(Control.PRESET_BOTTOM_RIGHT)
+	studs_card.margin_left = -190
+	studs_card.margin_right = -16
+	studs_card.margin_top = -74
+	studs_card.margin_bottom = -16
+	studs_lbl = _lbl("0", 26, Color("f2c14e"), true, 1, Label.ALIGN_RIGHT)
+	studs_card.add_child(_pad(studs_lbl, 18, 6, 16, 8))
+	hud.add_child(studs_card)
 	# event banner (top center, under the chaser card)
 	evt_card = _card()
 	evt_card.set_anchors_and_margins_preset(Control.PRESET_CENTER_TOP)
@@ -1181,24 +1197,25 @@ func show_hud(total_cps, npc_on = false, endless = false):
 	stam_bar.value = 100.0
 	stam_card.modulate.a = 0.0
 	npc_card.visible = npc_on
-	lvl_lbl.text = "1"
-	lives_lbl.text = "LIVES 5"
-	studs_lbl.text = "STUDS 0"
+	lvl_lbl.text = "STAGE 1"
+	best_lbl.text = "HIGH SCORE 0"
+	studs_lbl.text = "0"
 	evt_card.modulate.a = 0.0
 	if endless:
 		cp_lbl.text = "SCORE 0"
 	toast("READY", Color("d8cfc4"))
 
-func hud_stats(level, lives, studs):
-	lvl_lbl.text = str(level)
-	lives_lbl.text = "LIVES %d" % lives
+func hud_stats(level, lives, studs, best = 0):
+	lvl_lbl.text = "STAGE %d" % level
+	best_lbl.text = "HIGH SCORE %d" % max(best, level)
+	hud_lives = lives
 	if lives <= 1:
-		lives_lbl.add_color_override("font_color", Color("e0574a"))
+		hp_lbl.add_color_override("font_color", Color("ff6a55"))
 	elif lives <= 2:
-		lives_lbl.add_color_override("font_color", Color("e0954a"))
+		hp_lbl.add_color_override("font_color", Color("ffb347"))
 	else:
-		lives_lbl.add_color_override("font_color", Color("e0a44a"))
-	studs_lbl.text = "STUDS %d" % studs
+		hp_lbl.add_color_override("font_color", Color("e8e8ea"))
+	studs_lbl.text = str(studs)
 
 func event_card(name, text):
 	evt_name.text = name
@@ -1209,7 +1226,7 @@ func event_card(name, text):
 
 func hud_vitals(hp, stamina, sliding):
 	hp_bar.value = hp
-	hp_lbl.text = "%d%%" % int(round(hp))
+	hp_lbl.text = "%d%%    x%d" % [int(round(hp)), hud_lives]
 	stam_bar.value = stamina
 	var want_a = 1.0 if (sliding or stamina < 99.9) else 0.0
 	if abs(stam_card.modulate.a - want_a) > 0.02:

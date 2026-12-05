@@ -293,7 +293,7 @@ func _process(delta):
 		_nptest(delta)
 	if game and not paused:
 		ui.hud_update(game.elapsed, game.falls, game.progress, game.active_cp + 1, game.cp_list.size(), game.endless, game.score)
-		ui.hud_stats(game.level_now, game.lives, game.studs)
+		ui.hud_stats(game.level_now, game.lives, game.studs, int(G.s.bests.get(game.params.id, 0)))
 		ui.hud_vitals(game.hp, game.player.stamina, game.player.sliding)
 		ui.npc_update(game.npc_state, game.npc_t)
 	if shots_dir != "":
