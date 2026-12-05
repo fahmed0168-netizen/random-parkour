@@ -1,7 +1,7 @@
 extends Node
 # Global helpers: settings, fonts, styles, synthesized sounds, level table.
 
-const VERSION = "1.3.2"
+const VERSION = "1.4.0"
 const RED = Color("c0392b")
 const GOLD = Color("c9a24a")
 const TEXT = Color("cfc6bd")

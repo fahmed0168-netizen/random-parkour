@@ -186,7 +186,7 @@ func _bot(delta):
 			if l.id == botlvl:
 				L = l
 		var st = OS.get_cmdline_args().has("--static")
-		start_game({"id": L.id, "name": L.name, "diff": L.diff, "count": L.count, "cps": L.cps, "moving": L.moving and not st, "crumble": L.crumble and not st, "color": L.color, "seed": botseed, "hazards": "none" if st else ""})
+		start_game({"id": L.id, "name": L.name, "diff": L.diff, "count": L.count, "levels": L.levels, "cps": L.cps, "moving": L.moving and not st, "crumble": L.crumble and not st, "color": L.color, "seed": botseed, "hazards": "none" if st else ""})
 		game.bot = true
 		game.player.bot = true
 		Engine.time_scale = 4.0
@@ -307,7 +307,7 @@ func _tour(delta):
 		for i in range(game.course.plats.size()):
 			var d = game.course.plats[i]
 			var key = d.get("kind", "")
-			if key in ["checker", "tunnel", "corner", "stair", "hole", "crumble", "spin", "slidegap", "tilt"] and not (key in want):
+			if key in ["box", "lowbox", "wallside", "step", "turn", "walk", "gap"] and not (key in want):
 				want.append(key)
 				tour_list.append(i)
 		print("TOUR stages=", want)

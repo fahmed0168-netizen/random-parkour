@@ -183,13 +183,13 @@ func _mat(texname, col, emit = 0.0, scale = 0.5):
 	return m
 
 func _build_mats():
-	mats["start"] = _mat("studs", Color("b9b9bd"), 0.0, 0.25)
+	mats["start"] = _mat("studs", Color("c3c3c7"), 0.0, 0.45)
 	mats["beam"] = _mat("studs", Color("d0342c"), 0.0, 0.25)
 	mats["moving"] = _mat("studs", Color("a9b4bd"), 0.0, 0.25)
 	mats["crumble"] = _mat("studs", Color("e8d25a"), 0.0, 0.25)
 	mats["checkpoint"] = _mat("studs", Color("cfe8d2"), 0.0, 0.25)
 	mats["finish"] = _mat("studs", Color("e6cf8a"), 0.15, 0.25)
-	mats["stair"] = _mat("studs", Color("8d8d92"), 0.0, 0.25)
+	mats["stair"] = _mat("studs", Color("a0a0a5"), 0.0, 0.45)
 	mats["rare"] = _mat("studs", Color("d8c9a8"), 0.0, 0.25)
 	mats["wall"] = _mat("concrete", Color("5c5c61"), 0.0, 0.25)
 	mats["lava"] = _mat("lava", Color(1, 1, 1), 0.0, 0.6)
@@ -208,7 +208,7 @@ func _plat_mat(d, i):
 	var rng = mats["_rng"]
 	var r = rng.randf()
 	if r < 0.66:
-		return _mat("studs", Color("b9b9bd"), 0.0, 0.25)
+		return _mat("studs", Color("c3c3c7"), 0.0, 0.45)
 	elif r < 0.78:
 		return _mat("studs", Color("cfc6b2"), 0.0, 0.25)
 	elif r < 0.9:
@@ -969,8 +969,8 @@ func _bot_think():
 	if player.is_on_floor() and l > 1.0:
 		var look = 0.10 + Vector2(player.vel.x, player.vel.z).length() * 0.022
 		var dh_next = course.plats[tgt_i].pos.y - course.plats[bot_idx].pos.y
-		if dh_next > 0.2:
-			look = max(look, 0.9)
+		if dh_next > 0.9:
+			look = max(look, 1.1)
 		var from = pp + dir * look + Vector3(0, 0.5, 0)
 		var to = from + Vector3(0, -1.5, 0)
 		var skip = [player]
