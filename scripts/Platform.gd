@@ -55,7 +55,8 @@ func setup(d, mat, lava_mat = null, spin_mat = null, wall_mat = null):
 	add_to_group("plat")
 	var wm = wall_mat if wall_mat != null else mat
 	for pr in d.get("props", []):
-		_add_box(pr.size, pr.pos, wm)
+		# walkway bridges are made of the same studded brick as the stage floor
+		_add_box(pr.size, pr.pos, mat if pr.t == "bridge" else wm)
 	for lr in d.get("lavas", []):
 		var strip = MeshInstance.new()
 		var sm = CubeMesh.new()

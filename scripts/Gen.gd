@@ -52,7 +52,7 @@ static func new_state(p):
 	}
 
 static func _pool(d):
-	var pool = ["plain", "plain", "tilt", "corner", "checker", "hop", "stair", "tunnel"]
+	var pool = ["plain", "plain", "tilt", "corner", "checker", "hop", "stair", "tunnel", "corridor"]
 	if d > 0.12:
 		pool.append("spin")
 	if d > 0.25:
@@ -177,6 +177,12 @@ static func step(state, d, kind = "", is_fin = false):
 				forced_turn = 0.0
 				forced_dh = 0.0
 				forced_gap = 1.4
+			"corridor":
+				w = 6.6
+				l = 11.0
+				forced_turn = 0.0
+				forced_dh = 0.0
+				forced_gap = 1.2
 			"corner":
 				w = 7.0
 				l = 6.5
@@ -245,6 +251,12 @@ static func step(state, d, kind = "", is_fin = false):
 		props.append({"t": "ceil", "size": Vector3(w * 0.86, 0.35, l * 0.86), "pos": Vector3(0, thick * 0.5 + CEIL_Y + 0.175, 0)})
 		for s in [-1.0, 1.0]:
 			props.append({"t": "wall", "size": Vector3(WALL_T, WALL_H, l * 0.9), "pos": Vector3(s * (w * 0.5 - WALL_T * 0.5), thick * 0.5 + WALL_H * 0.5, 0)})
+	elif kind == "corridor":
+		# a roofed grey corridor you run straight through, like the obby's boxed sections
+		for sx in [-1.0, 1.0]:
+			props.append({"t": "wall", "size": Vector3(0.5, 3.4, l), "pos": Vector3(sx * (w * 0.5 - 0.25), thick * 0.5 + 1.7, 0)})
+		# no lid on the corridor: the third-person camera has to see the runner inside
+		props.append({"t": "wall", "size": Vector3(0.5, 2.6, l * 0.5), "pos": Vector3(w * 0.5 - 0.25, thick * 0.5 + 1.3, l * 0.22)})
 	elif kind == "corner":
 		# a screen wall beside the running line: step behind it and the chaser loses sight
 		props.append({"t": "wall", "size": Vector3(WALL_T, WALL_H, l * 0.64), "pos": Vector3(w * 0.22, thick * 0.5 + WALL_H * 0.5, 0)})
@@ -302,6 +314,9 @@ static func step(state, d, kind = "", is_fin = false):
 	var ext_prev = (prev_l * 0.5) * cos(turn) + (prev_w * 0.5) * sin(turn)
 	pos = pos + dir * (ext_prev + gap + l * 0.5) + right * off
 	pos.y += dh
+	if not is_fin and kind != "slidegap" and abs(dh) <= 0.25 and gap <= 2.3:
+		# a short grey walkway joins the two stages, so the course is connected
+		props.append({"t": "bridge", "size": Vector3(2.6, 0.5, gap + 0.7), "pos": Vector3(0, thick * 0.5 - 0.25, l * 0.5 + gap * 0.5)})
 	var item = {"type": type, "pos": pos, "size": Vector3(w, thick, l), "yaw": yaw, "level": state.level, "gap": gap, "props": props, "lavas": lavas, "kind": kind}
 	if tilt != Vector2.ZERO:
 		item["tilt"] = tilt

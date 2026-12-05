@@ -133,8 +133,8 @@ func _build_env():
 	env.background_mode = Environment.BG_SKY
 	var sky = ProceduralSky.new()
 	sky.texture_size = ProceduralSky.TEXTURE_SIZE_256
-	sky.sky_top_color = Color(0.22, 0.48, 0.95)
-	sky.sky_horizon_color = Color(0.72, 0.86, 1.0)
+	sky.sky_top_color = Color(0.36, 0.62, 0.92)
+	sky.sky_horizon_color = Color(0.78, 0.9, 0.98)
 	sky.sky_curve = 0.18
 	sky.ground_bottom_color = Color(0.13, 0.16, 0.25)
 	sky.ground_horizon_color = Color(0.65, 0.78, 0.92)
@@ -144,12 +144,23 @@ func _build_env():
 	env.ambient_light_energy = 1.0
 	env.ambient_light_sky_contribution = 0.4
 	env.fog_enabled = true
-	env.fog_color = Color(0.68, 0.8, 0.94)
-	env.fog_depth_begin = 70.0
-	env.fog_depth_end = 260.0
+	env.fog_color = Color(0.78, 0.88, 0.96)
+	env.fog_depth_begin = 90.0
+	env.fog_depth_end = 320.0
 	var we = WorldEnvironment.new()
 	we.environment = env
 	add_child(we)
+	var water = MeshInstance.new()
+	var pm = PlaneMesh.new()
+	pm.size = Vector2(900, 900)
+	water.mesh = pm
+	var wm = SpatialMaterial.new()
+	wm.albedo_color = Color(0.22, 0.48, 0.74)
+	wm.roughness = 0.35
+	wm.flags_vertex_lighting = true
+	water.material_override = wm
+	water.translation = Vector3(0, course.kill_y + 14.0, 0)
+	add_child(water)
 	var sun = DirectionalLight.new()
 	sun.rotation_degrees = Vector3(-52, -35, 0)
 	sun.light_energy = 1.05
@@ -172,20 +183,20 @@ func _mat(texname, col, emit = 0.0, scale = 0.5):
 	return m
 
 func _build_mats():
-	mats["start"] = _mat("plastic", Color(0.92, 0.92, 0.95))
-	mats["beam"] = _mat("plastic", Color("e07b39"))
-	mats["moving"] = _mat("plastic", Color("5aa7e8"), 0.0, 0.35)
-	mats["crumble"] = _mat("plastic", Color("e8d25a"))
-	mats["checkpoint"] = _mat("plastic", Color("4fd08a"))
-	mats["finish"] = _mat("plastic", G.GOLD, 0.25, 0.4)
-	mats["stair"] = _mat("plastic", Color("9aa7b8"))
-	mats["rare"] = _mat("plastic", Color("b07cc6"), 0.15, 0.4)
-	mats["wall"] = _mat("plastic", Color("6f7b8c"), 0.0, 0.4)
+	mats["start"] = _mat("studs", Color("b9b9bd"), 0.0, 0.25)
+	mats["beam"] = _mat("studs", Color("d0342c"), 0.0, 0.25)
+	mats["moving"] = _mat("studs", Color("a9b4bd"), 0.0, 0.25)
+	mats["crumble"] = _mat("studs", Color("e8d25a"), 0.0, 0.25)
+	mats["checkpoint"] = _mat("studs", Color("cfe8d2"), 0.0, 0.25)
+	mats["finish"] = _mat("studs", Color("e6cf8a"), 0.15, 0.25)
+	mats["stair"] = _mat("studs", Color("8d8d92"), 0.0, 0.25)
+	mats["rare"] = _mat("studs", Color("d8c9a8"), 0.0, 0.25)
+	mats["wall"] = _mat("concrete", Color("5c5c61"), 0.0, 0.25)
 	mats["lava"] = _mat("lava", Color(1, 1, 1), 0.0, 0.6)
 	mats["lava"].emission_enabled = true
-	mats["lava"].emission = Color(0.9, 0.25, 0.0)
-	mats["lava"].emission_energy = 0.7
-	var sm = _mat("plastic", Color("d02020"), 0.55, 0.5)
+	mats["lava"].emission = Color(0.85, 0.12, 0.02)
+	mats["lava"].emission_energy = 0.35
+	var sm = _mat("studs", Color("d0342c"), 0.25, 0.25)
 	mats["spinner"] = sm
 	# per-platform bright colors for normal platforms (obby look)
 	mats["_rng"] = RandomNumberGenerator.new()
@@ -195,8 +206,14 @@ func _plat_mat(d, i):
 	if d.type != "normal":
 		return mats[d.type]
 	var rng = mats["_rng"]
-	var c = Color().from_hsv(rng.randf(), rng.randf_range(0.55, 0.8), 1.0)
-	return _mat("plastic", c)
+	var r = rng.randf()
+	if r < 0.66:
+		return _mat("studs", Color("b9b9bd"), 0.0, 0.25)
+	elif r < 0.78:
+		return _mat("studs", Color("cfc6b2"), 0.0, 0.25)
+	elif r < 0.9:
+		return _mat("studs", Color("8fbf6a"), 0.0, 0.25)
+	return _mat("studs", Color("9fb0c4"), 0.0, 0.25)
 
 func _build_course():
 	var items = course.plats
@@ -299,7 +316,7 @@ func _build_decor():
 	var rng = RandomNumberGenerator.new()
 	rng.seed = int(course.seed) + 7
 	var m = SpatialMaterial.new()
-	m.albedo_color = Color(0.75, 0.78, 0.85)
+	m.albedo_color = Color(0.62, 0.62, 0.65)
 	m.albedo_texture = G.tex("rock")
 	m.uv1_triplanar = true
 	m.uv1_scale = Vector3(0.08, 0.08, 0.08)

@@ -329,11 +329,16 @@ func _tour(delta):
 		return
 	var ni = tour_list[tour_i]
 	var p = game.course.plats[ni]
-	game.player.translation = p.pos + Vector3(0, p.size.y * 0.5 + 0.6, 0)
+	var prevp = game.course.plats[max(0, ni - 1)].pos
+	var fwd = p.pos - prevp
+	fwd.y = 0
+	if fwd.length() < 0.01:
+		fwd = Vector3(0, 0, -1)
+	fwd = fwd.normalized()
+	# stand a few steps back so the stage is in front of the camera, not under it
+	game.player.translation = p.pos - fwd * 8.0 + Vector3(0, p.size.y * 0.5 + 0.5, 0)
 	game.player.vel = Vector3.ZERO
-	var nx = game.course.plats[min(ni + 1, game.course.plats.size() - 1)]
-	var dd = nx.pos - p.pos
-	game.yaw = atan2(-dd.x, -dd.z)
+	game.yaw = atan2(-fwd.x, -fwd.z)
 	game.pitch = -0.22
 	game.cam_dist = 8.0
 	game.best_idx = ni
