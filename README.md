@@ -1,4 +1,4 @@
-# Random Parkour (Godot 3)
+# Random Parkour
 
 A 3D parkour game where every course is randomly generated. Made with Godot 3.5 (GLES2 renderer, so it runs on old GPUs like a GT 210).
 
