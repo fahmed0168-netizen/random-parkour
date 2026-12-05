@@ -18,9 +18,18 @@ A 3D parkour game where every course is randomly generated. Made with Godot 3.5 
 
 Every gap is computed from the real jump physics, so every generated course can be finished. Type the same seed in Custom to replay a course.
 
-## Controls
+## New in v1.1.0
 
-WASD / arrows move, mouse looks, Space jumps (hold for a higher jump), Shift runs, R respawns at the last checkpoint, Esc pauses.
+- Graphics settings: quality presets (Low/Medium/High/Ultra), render distance, distance culling, fog, background rocks, texture filtering, anti-aliasing, brightness, VSync, FPS limit, FOV.
+- Rebindable keys (Settings > Controls) and a sprint toggle mode.
+- Crouch (default C): slower, lower, and you cannot walk off an edge, like Minecraft.
+- First person camera (default V to switch, or start in first person from Settings).
+- Textures: brick, concrete, wood, metal, sandstone, gold, marble, rock (generated, in `textures/`).
+- New sound effects: footsteps, jump, soft and hard landings, checkpoint chime, crumble, respawn, win fanfare, UI sounds (in `sounds/`).
+
+## Controls (defaults)
+
+WASD / arrows move, mouse looks, Space jumps (hold for a higher jump), Shift runs (or toggle), C crouches, V switches first/third person, R respawns at the last checkpoint, Esc pauses. All keys except Esc and the arrows can be changed in Settings.
 
 ## Menus
 

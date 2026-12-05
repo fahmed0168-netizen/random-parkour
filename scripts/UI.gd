@@ -371,7 +371,7 @@ func _build_menu():
 	ver.margin_top = -30
 	ver.margin_right = -18
 	s.add_child(ver)
-	var hint = _lbl("WASD MOVE  ·  SPACE JUMP  ·  SHIFT RUN  ·  R RESPAWN  ·  ESC PAUSE", 13, Color("4d4740"), false, 3, Label.ALIGN_LEFT)
+	var hint = _lbl("MOVE  ·  JUMP  ·  RUN  ·  CROUCH  ·  V CAMERA  ·  ESC PAUSE  (REBIND IN SETTINGS)", 13, Color("4d4740"), false, 3, Label.ALIGN_LEFT)
 	hint.set_anchors_and_margins_preset(Control.PRESET_BOTTOM_LEFT)
 	hint.margin_left = 18
 	hint.margin_top = -30
@@ -684,51 +684,116 @@ func _custom_start():
 	emit_signal("start_game", p)
 
 # ---------- settings ----------
+var video_box
+var key_btns = {}
+var listening = ""
+const TABS = ["GAME", "CONTROLS", "VIDEO", "AUDIO"]
+const QUALITY = {
+	"LOW": {"view_dist": 90.0, "culling": true, "fog": true, "msaa": 0, "decor": false, "filter": false},
+	"MEDIUM": {"view_dist": 160.0, "culling": true, "fog": true, "msaa": 0, "decor": true, "filter": true},
+	"HIGH": {"view_dist": 250.0, "culling": true, "fog": true, "msaa": 0, "decor": true, "filter": true},
+	"ULTRA": {"view_dist": 400.0, "culling": true, "fog": true, "msaa": 2, "decor": true, "filter": true},
+}
+
 func _build_settings():
 	var s = _screen()
 	screens["settings"] = s
 	var v = _center(s)
-	var pp = _panel(720)
+	var pp = _panel(760)
 	v.add_child(pp[0])
 	var body = pp[1]
 	body.add_child(_head("SETTINGS"))
 	var tabs = HBoxContainer.new()
 	tabs.add_constant_override("separation", 2)
-	for i in range(3):
+	for i in range(TABS.size()):
 		var tb = Button.new()
-		tb.text = ["GAME", "VIDEO", "AUDIO"][i]
+		tb.text = TABS[i]
 		tb.flat = true
 		tb.focus_mode = Control.FOCUS_NONE
-		tb.rect_min_size = Vector2(110, 38)
+		tb.rect_min_size = Vector2(120, 38)
 		tb.add_font_override("font", G.font(15, true, 4))
 		tb.connect("pressed", self, "_tab", [i])
 		tabs.add_child(tb)
 		tab_btns.append(tb)
 	body.add_child(_pad(tabs, 14, 0, 14, 0))
 	body.add_child(_sep())
+	var sc = ScrollContainer.new()
+	sc.rect_min_size = Vector2(0, 330)
+	sc.scroll_horizontal_enabled = false
 	var holder = VBoxContainer.new()
-	holder.rect_min_size = Vector2(0, 190)
+	holder.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	sc.add_child(_pad(holder, 22, 6, 22, 6))
+	body.add_child(sc)
+	# GAME
 	var g = VBoxContainer.new()
 	g.add_child(_row("Mouse sensitivity", _slider(0.2, 3.0, 0.1, G.s.sens, funcref(self, "_s_sens"), "%.1f")[0]))
 	g.add_child(_row("Invert Y", _toggle(G.s.invert, funcref(self, "_s_invert"))))
-	var vd = VBoxContainer.new()
-	vd.add_child(_row("Field of view", _slider(60, 100, 1, G.s.fov, funcref(self, "_s_fov"), "%d")[0]))
-	if not OS.has_feature("web"):
-		vd.add_child(_row("Fullscreen", _toggle(G.s.fullscreen, funcref(self, "_s_full"))))
-	vd.add_child(_row("Show FPS", _toggle(G.s.fps, funcref(self, "_s_fps"))))
+	g.add_child(_row("Start in first person", _toggle(G.s.fp, funcref(self, "_s_fp"))))
+	# CONTROLS
+	var c = VBoxContainer.new()
+	for act in G.ACTIONS:
+		var kb = _btn(G.key_name(act[0]), "", 170, 30, 14)
+		kb.connect("pressed", self, "_listen", [act[0]])
+		key_btns[act[0]] = kb
+		c.add_child(_row(act[1], kb))
+	c.add_child(_row("Sprint toggle mode", _toggle(G.s.sprint_toggle, funcref(self, "_s_sprint"))))
+	var rd = _btn("Reset keys", "ghost", 170, 30, 14)
+	rd.connect("pressed", self, "_reset_keys")
+	c.add_child(_row("Defaults", rd))
+	c.add_child(_lbl("CLICK A KEY, THEN PRESS THE NEW ONE  ·  ESC CANCELS  ·  ARROW KEYS ALWAYS MOVE", 12, Color("6b6259"), false, 2))
+	# VIDEO
+	video_box = VBoxContainer.new()
+	_fill_video()
+	# AUDIO
 	var au = VBoxContainer.new()
 	au.add_child(_row("Master volume", _slider(0.0, 1.0, 0.05, G.s.volume, funcref(self, "_s_vol"), "%.2f")[0]))
-	tab_bodies = [g, vd, au]
-	for b in tab_bodies:
-		holder.add_child(b)
-	body.add_child(_pad(holder, 22, 10, 22, 10))
+	tab_bodies = [g, c, video_box, au]
+	for b2 in tab_bodies:
+		holder.add_child(b2)
 	body.add_child(_sep())
 	var back = _btn("Back", "ghost", 150, 42, 14)
 	back.connect("pressed", self, "_settings_back")
 	body.add_child(_foot([back]))
 
+func _cycle(options, idx, cb, w = 170):
+	var b = _btn(str(options[idx]), "", w, 30, 14)
+	b.set_meta("i", idx)
+	b.connect("pressed", self, "_cycle_pressed", [b, options, cb])
+	return b
+
+func _cycle_pressed(b, options, cb):
+	var i = (b.get_meta("i") + 1) % options.size()
+	b.set_meta("i", i)
+	b.text = str(options[i]).to_upper()
+	cb.call_func(i)
+
+func _fill_video():
+	for ch in video_box.get_children():
+		video_box.remove_child(ch)
+		ch.queue_free()
+	var qs = ["LOW", "MEDIUM", "HIGH", "ULTRA", "CUSTOM"]
+	var qi = qs.find(G.s.quality)
+	video_box.add_child(_row("Quality preset", _cycle(qs, max(qi, 0), funcref(self, "_s_quality"))))
+	video_box.add_child(_row("Field of view", _slider(60, 100, 1, G.s.fov, funcref(self, "_s_fov"), "%d")[0]))
+	video_box.add_child(_row("Render distance", _slider(60, 400, 10, G.s.view_dist, funcref(self, "_s_vd"), "%d")[0]))
+	video_box.add_child(_row("Distance culling", _toggle(G.s.culling, funcref(self, "_s_cull"))))
+	video_box.add_child(_row("Fog", _toggle(G.s.fog, funcref(self, "_s_fog"))))
+	video_box.add_child(_row("Background rocks", _toggle(G.s.decor, funcref(self, "_s_decor"))))
+	video_box.add_child(_row("Texture filtering (next run)", _toggle(G.s.filter, funcref(self, "_s_filter"))))
+	video_box.add_child(_row("Anti-aliasing", _cycle(["OFF", "2X", "4X"], int(G.s.msaa), funcref(self, "_s_msaa"))))
+	video_box.add_child(_row("Brightness", _slider(0.7, 1.4, 0.05, G.s.brightness, funcref(self, "_s_bright"), "%.2f")[0]))
+	video_box.add_child(_row("VSync", _toggle(G.s.vsync, funcref(self, "_s_vsync"))))
+	var caps = [0, 30, 60, 120, 144]
+	var ci = max(caps.find(int(G.s.fps_cap)), 0)
+	var cb2 = _cycle(["UNLIMITED", "30", "60", "120", "144"], ci, funcref(self, "_s_cap"))
+	video_box.add_child(_row("FPS limit", cb2))
+	if not OS.has_feature("web"):
+		video_box.add_child(_row("Fullscreen", _toggle(G.s.fullscreen, funcref(self, "_s_full"))))
+	video_box.add_child(_row("Show FPS", _toggle(G.s.fps, funcref(self, "_s_fps"))))
+
 func _tab(i):
-	for k in range(3):
+	listening = ""
+	for k in range(tab_bodies.size()):
 		tab_bodies[k].visible = (k == i)
 		var on = (k == i)
 		tab_btns[k].add_color_override("font_color", Color("e8dccf") if on else Color("7b7269"))
@@ -736,10 +801,26 @@ func _tab(i):
 		tab_btns[k].add_color_override("font_color_pressed", Color("e8dccf"))
 	G.sfx("click")
 
+func _listen(action):
+	listening = action
+	for k in key_btns.keys():
+		key_btns[k].text = G.key_name(k)
+	key_btns[action].text = "PRESS A KEY..."
+
+func _reset_keys():
+	G.s.keys = G.DEFAULT_KEYS.duplicate()
+	listening = ""
+	for k in key_btns.keys():
+		key_btns[k].text = G.key_name(k)
+
 func _s_sens(v):
 	G.s.sens = v
 func _s_invert(v):
 	G.s.invert = v
+func _s_fp(v):
+	G.s.fp = v
+func _s_sprint(v):
+	G.s.sprint_toggle = v
 func _s_fov(v):
 	G.s.fov = v
 func _s_full(v):
@@ -750,8 +831,45 @@ func _s_fps(v):
 func _s_vol(v):
 	G.s.volume = v
 	G.apply_settings()
+func _s_quality(i):
+	var names = ["LOW", "MEDIUM", "HIGH", "ULTRA", "CUSTOM"]
+	G.s.quality = names[i]
+	if QUALITY.has(names[i]):
+		for k in QUALITY[names[i]].keys():
+			G.s[k] = QUALITY[names[i]][k]
+		_fill_video()
+func _custom_q():
+	G.s.quality = "CUSTOM"
+func _s_vd(v):
+	G.s.view_dist = v
+	_custom_q()
+func _s_cull(v):
+	G.s.culling = v
+	_custom_q()
+func _s_fog(v):
+	G.s.fog = v
+	_custom_q()
+func _s_decor(v):
+	G.s.decor = v
+	_custom_q()
+func _s_filter(v):
+	G.s.filter = v
+	_custom_q()
+func _s_msaa(i):
+	G.s.msaa = i
+	G.apply_graphics(get_tree().root)
+	_custom_q()
+func _s_bright(v):
+	G.s.brightness = v
+func _s_vsync(v):
+	G.s.vsync = v
+	G.apply_graphics(get_tree().root)
+func _s_cap(i):
+	G.s.fps_cap = [0, 30, 60, 120, 144][i]
+	G.apply_graphics(get_tree().root)
 
 func _settings_back():
+	listening = ""
 	G.save_settings()
 	if settings_from == "menu":
 		go("menu", true)
@@ -946,6 +1064,17 @@ func _process(delta):
 		preview_pivot.rotation.y = fmod(preview_pivot.rotation.y, TAU)
 
 func _input(ev):
+	if listening != "" and ev is InputEventKey and ev.pressed and not ev.echo:
+		get_tree().set_input_as_handled()
+		if ev.scancode != KEY_ESCAPE:
+			for k in G.s.keys.keys():
+				if G.s.keys[k] == ev.scancode and k != listening:
+					G.s.keys[k] = G.s.keys[listening]
+			G.s.keys[listening] = ev.scancode
+		listening = ""
+		for k in key_btns.keys():
+			key_btns[k].text = G.key_name(k)
+		return
 	if cur == "diff" and ev is InputEventKey and ev.pressed and not ev.echo:
 		if ev.scancode == KEY_LEFT:
 			_step(-1)

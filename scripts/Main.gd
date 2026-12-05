@@ -10,6 +10,11 @@ var paused = false
 var shots_dir = ""
 var shot_step = 0
 var shot_t = 0.0
+var ctest = ""
+var botlvl = ""
+var botseed = 1
+var bt = 0.0
+var ct_t = 0.0
 
 func _ready():
 	pause_mode = Node.PAUSE_MODE_PROCESS
@@ -26,6 +31,12 @@ func _ready():
 	for a in OS.get_cmdline_args():
 		if a.begins_with("--shots="):
 			shots_dir = a.substr(8)
+		if a.begins_with("--bot="):
+			botlvl = a.substr(6)
+		if a.begins_with("--seed="):
+			botseed = int(a.substr(7))
+		if a.begins_with("--crouchtest="):
+			ctest = a.substr(13)
 
 func start_game(p, keep_seed = false):
 	params = p.duplicate()
@@ -37,6 +48,7 @@ func start_game(p, keep_seed = false):
 	if game:
 		game.queue_free()
 		game = null
+	G.tex_cache.clear()
 	get_tree().paused = false
 	paused = false
 	game = GameScript.new()
@@ -45,9 +57,13 @@ func start_game(p, keep_seed = false):
 	game.connect("checkpoint", self, "_on_cp")
 	game.connect("finished", self, "_on_finished")
 	game.connect("respawned", self, "_on_respawn")
+	game.connect("message", self, "_on_msg")
 	ui.hide_all()
 	ui.show_hud(game.course.cps.size())
 	Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
+
+func _on_msg(t):
+	ui.toast(t, Color("d8cfc4"))
 
 func _on_cp(i, total):
 	ui.toast("CHECKPOINT %d / %d" % [i, total], Color("c9a24a"))
@@ -97,6 +113,9 @@ func pause():
 	ui.show_pause()
 
 func resume():
+	G.save_settings()
+	if game:
+		game.apply_graphics()
 	paused = false
 	get_tree().paused = false
 	ui.hide_all()
@@ -111,7 +130,43 @@ func _unhandled_input(ev):
 			else:
 				pause()
 
+func _ctest(delta):
+	if game == null:
+		var L = G.LEVELS[0]
+		start_game({"id": "easy", "name": "EASY", "diff": 2.0, "count": 10, "cps": 0, "moving": false, "crumble": false, "color": L.color, "seed": 5})
+		game.player.bot = true
+		game.player.bot_dir = Vector3(0, 0, -1)
+		game.player.bot_crouch = (ctest == "crouch")
+		game.player.bot_run = (ctest != "crouch")
+		return
+	ct_t += delta
+	if ct_t > 4.0:
+		print("CTEST ", ctest, " pos=", game.player.translation, " crouching=", game.player.crouching, " falls=", game.falls)
+		get_tree().quit()
+
+func _bot(delta):
+	if game == null:
+		var L
+		for l in G.LEVELS:
+			if l.id == botlvl:
+				L = l
+		start_game({"id": L.id, "name": L.name, "diff": L.diff, "count": L.count, "cps": L.cps, "moving": L.moving and not OS.get_cmdline_args().has("--static"), "crumble": L.crumble and not OS.get_cmdline_args().has("--static"), "color": L.color, "seed": botseed})
+		game.bot = true
+		game.player.bot = true
+		Engine.time_scale = 4.0
+		return
+	if game.done:
+		print("BOT FINISHED ", botlvl, " time=", game.elapsed, " falls=", game.falls)
+		get_tree().quit()
+	elif game.elapsed > 250 or game.falls > 10:
+		print("BOT FAILED ", botlvl, " idx=", game.bot_idx, " falls=", game.falls)
+		get_tree().quit()
+
 func _process(delta):
+	if botlvl != "":
+		_bot(delta)
+	if ctest != "":
+		_ctest(delta)
 	if game and not paused:
 		ui.hud_update(game.elapsed, game.falls, game.progress, game.active_cp + 1, game.cp_list.size())
 	if shots_dir != "":
@@ -155,12 +210,12 @@ func _shots(delta):
 			if shot_t > 1.0:
 				_snap("05_custom")
 				ui._custom_back()
-				ui._step(-1)
 				shot_t = 0
 				shot_step = 5
 		5:
 			if shot_t > 1.0:
-				ui._step(-2)
+				ui.level_i = 1
+				ui._apply_level()
 				shot_t = 1.0
 				shot_step = 6
 		6:
@@ -183,6 +238,12 @@ func _shots(delta):
 		9:
 			if shot_t > 6.0:
 				_snap("08_game_later")
+				game.fp = true
+				shot_t = 0
+				shot_step = 12
+		12:
+			if shot_t > 1.0:
+				_snap("08b_firstperson")
 				pause()
 				shot_t = 0
 				shot_step = 10
@@ -195,5 +256,17 @@ func _shots(delta):
 				shot_step = 11
 		11:
 			if shot_t > 1.0:
-				_snap("10_settings")
+				ui._tab(1)
+				_snap("10_set_game")
+				shot_t = 0
+				shot_step = 13
+		13:
+			if shot_t > 0.3:
+				_snap("11_set_controls")
+				ui._tab(2)
+				shot_t = 0
+				shot_step = 14
+		14:
+			if shot_t > 0.3:
+				_snap("12_set_video")
 				get_tree().quit()

@@ -5,6 +5,7 @@ signal checkpoint(idx, total)
 signal finished(time, falls)
 signal respawned(falls)
 signal started
+signal message(text)
 
 const PlatformScript = preload("res://scripts/Platform.gd")
 const PlayerScript = preload("res://scripts/Player.gd")
@@ -31,6 +32,12 @@ var captured = true
 var bot = false
 var bot_idx = 0
 var progress = 0.0
+var env
+var fp = false
+var eye = 1.6
+var cull_t = 0.0
+var decor = []
+var sunl
 
 func _ready():
 	course = Gen.generate(params)
@@ -45,7 +52,7 @@ func _ready():
 
 func _build_env():
 	var base = params.color
-	var env = Environment.new()
+	env = Environment.new()
 	env.background_mode = Environment.BG_SKY
 	var sky = ProceduralSky.new()
 	sky.texture_size = ProceduralSky.TEXTURE_SIZE_256
@@ -71,13 +78,14 @@ func _build_env():
 	sun.light_energy = 1.0
 	sun.shadow_enabled = false
 	add_child(sun)
+	sunl = sun
 
-func _mat(col, emit = 0.0):
+func _mat(texname, col, emit = 0.0, scale = 0.5):
 	var m = SpatialMaterial.new()
 	m.albedo_color = col
-	m.albedo_texture = G.grid_texture()
+	m.albedo_texture = G.tex(texname)
 	m.uv1_triplanar = true
-	m.uv1_scale = Vector3(0.5, 0.5, 0.5)
+	m.uv1_scale = Vector3(scale, scale, scale)
 	m.roughness = 1.0
 	m.flags_vertex_lighting = true
 	if emit > 0.0:
@@ -88,13 +96,13 @@ func _mat(col, emit = 0.0):
 
 func _build_mats():
 	var base = params.color
-	mats["start"] = _mat(Color("7d8aa0"))
-	mats["normal"] = _mat(base)
-	mats["beam"] = _mat(base.lightened(0.25))
-	mats["moving"] = _mat(Color("4aa3df"), 0.15)
-	mats["crumble"] = _mat(Color("b8793a"))
-	mats["checkpoint"] = _mat(G.GOLD, 0.25)
-	mats["finish"] = _mat(Color("4fd08a"), 0.3)
+	mats["start"] = _mat("concrete", Color(1, 1, 1))
+	mats["normal"] = _mat("brick", base.lightened(0.2), 0.0, 0.5)
+	mats["beam"] = _mat("wood", Color(1, 1, 1), 0.0, 0.5)
+	mats["moving"] = _mat("metal", Color(1, 1, 1), 0.0, 0.35)
+	mats["crumble"] = _mat("sand", Color(1, 1, 1), 0.0, 0.5)
+	mats["checkpoint"] = _mat("gold", Color(1, 1, 1), 0.0, 0.5)
+	mats["finish"] = _mat("marble", Color(1, 1, 1), 0.0, 0.4)
 
 func _build_course():
 	var items = course.plats
@@ -183,7 +191,10 @@ func _build_decor():
 	var rng = RandomNumberGenerator.new()
 	rng.seed = int(course.seed) + 7
 	var m = SpatialMaterial.new()
-	m.albedo_color = Color(0.12, 0.1, 0.16)
+	m.albedo_color = Color(0.55, 0.5, 0.62)
+	m.albedo_texture = G.tex("rock")
+	m.uv1_triplanar = true
+	m.uv1_scale = Vector3(0.08, 0.08, 0.08)
 	m.flags_vertex_lighting = true
 	var items = course.plats
 	for i in range(70):
@@ -199,6 +210,7 @@ func _build_decor():
 		mi.translation = d.pos + Vector3(cos(ang) * dist, rng.randf_range(-45.0, -14.0), sin(ang) * dist)
 		mi.rotation = Vector3(rng.randf(), rng.randf() * TAU, rng.randf())
 		add_child(mi)
+		decor.append(mi)
 
 func _build_player():
 	player = KinematicBody.new()
@@ -221,8 +233,37 @@ func _build_camera():
 	pivot.add_child(cam)
 	cam.current = true
 	rig.translation = player.translation + Vector3(0, 1.6, 0)
+	fp = G.s.fp
+	apply_graphics()
 
-func _on_landed():
+func apply_graphics():
+	var vd = float(G.s.view_dist)
+	env.fog_enabled = G.s.fog
+	env.fog_depth_begin = vd * 0.3
+	env.fog_depth_end = vd
+	env.adjustment_enabled = true
+	env.adjustment_brightness = float(G.s.brightness)
+	cam.far = vd + 40.0
+	for d in decor:
+		d.visible = G.s.decor
+	if not G.s.culling:
+		for p in plats:
+			p.mesh.visible = true
+		for d in decor:
+			d.visible = G.s.decor
+	G.apply_graphics(get_tree().root)
+
+func _cull():
+	var cp = cam.global_transform.origin
+	var lim = float(G.s.view_dist) + 25.0
+	for p in plats:
+		var r = max(p.data.size.x, p.data.size.z) * 0.5
+		p.mesh.visible = p.translation.distance_to(cp) - r < lim
+	if G.s.decor:
+		for d in decor:
+			d.visible = d.translation.distance_to(cp) < lim + 40.0
+
+func _on_landed(impact):
 	pass
 
 func _unhandled_input(ev):
@@ -233,8 +274,12 @@ func _unhandled_input(ev):
 		yaw -= ev.relative.x * k
 		pitch -= ev.relative.y * k * (-1.0 if G.s.invert else 1.0)
 		pitch = clamp(pitch, -1.25, 0.55)
-	elif ev is InputEventKey and ev.pressed and not ev.echo and ev.scancode == KEY_R:
+	elif ev is InputEventKey and ev.pressed and not ev.echo and ev.scancode == G.s.keys.respawn:
 		respawn(true)
+	elif ev is InputEventKey and ev.pressed and not ev.echo and ev.scancode == G.s.keys.view:
+		fp = not fp
+		G.sfx("toggle")
+		emit_signal("message", "FIRST PERSON" if fp else "THIRD PERSON")
 
 func respawn(manual = false):
 	if done:
@@ -306,11 +351,26 @@ func _physics_process(delta):
 func _process(delta):
 	if cam == null:
 		return
-	var target = player.translation + Vector3(0, 1.6, 0)
-	rig.translation = rig.translation.linear_interpolate(target, clamp(20.0 * delta, 0, 1))
+	var eye_t = 1.2 if player.crouching else 1.6
+	eye = lerp(eye, eye_t, clamp(14.0 * delta, 0, 1))
+	var target = player.translation + Vector3(0, eye, 0)
+	if fp:
+		rig.translation = target + Vector3(0, 0.0, 0)
+		cam.translation.z = lerp(cam.translation.z, 0.0, clamp(18.0 * delta, 0, 1))
+		cam.near = 0.05
+	else:
+		rig.translation = rig.translation.linear_interpolate(target, clamp(20.0 * delta, 0, 1))
+		cam.translation.z = lerp(cam.translation.z, cam_dist, clamp(18.0 * delta, 0, 1))
+		cam.near = 0.15
+	player.model.visible = (not fp) or cam.translation.z > 1.5
 	rig.rotation.y = yaw
 	pivot.rotation.x = pitch
 	cam.fov = G.s.fov
+	if G.s.culling:
+		cull_t += delta
+		if cull_t > 0.25:
+			cull_t = 0.0
+			_cull()
 
 # ----- test bot -----
 var bot_stage = 0

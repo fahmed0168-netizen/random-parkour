@@ -1,7 +1,7 @@
 extends Node
 # Global helpers: settings, fonts, styles, synthesized sounds, level table.
 
-const VERSION = "1.0.0"
+const VERSION = "1.1.0"
 const RED = Color("c0392b")
 const GOLD = Color("c9a24a")
 const TEXT = Color("cfc6bd")
@@ -18,6 +18,9 @@ const LEVELS = [
 var s = {
 	"sens": 1.0, "fov": 75.0, "invert": false, "volume": 0.8, "fullscreen": false, "fps": false,
 	"bests": {},
+	"keys": {"fwd": KEY_W, "back": KEY_S, "left": KEY_A, "right": KEY_D, "jump": KEY_SPACE, "sprint": KEY_SHIFT, "crouch": KEY_C, "respawn": KEY_R, "view": KEY_V},
+	"sprint_toggle": false, "fp": false, "vsync": true, "fps_cap": 0, "view_dist": 250.0, "culling": true,
+	"fog": true, "msaa": 0, "brightness": 1.0, "decor": true, "filter": true, "quality": "HIGH",
 	"custom": {"cp_on": true, "cps": 3, "count": 40, "diff": 5.0, "moving": true, "crumble": true, "seed": ""},
 }
 var fonts = {}
@@ -30,8 +33,9 @@ func _ready():
 	rng.randomize()
 	load_settings()
 	apply_settings()
+	apply_graphics(get_tree().root)
 	_build_sounds()
-	for i in range(6):
+	for i in range(10):
 		var p = AudioStreamPlayer.new()
 		add_child(p)
 		players.append(p)
@@ -130,53 +134,72 @@ func grid_texture():
 	return t
 
 # ---------- sound ----------
-func _tone(f0, f1, dur, vol, kind = 0):
-	var rate = 22050
-	var n = int(rate * dur)
-	var data = PoolByteArray()
-	var phase = 0.0
-	for i in range(n):
-		var t = float(i) / n
-		var f = lerp(f0, f1, t)
-		phase += f / rate
-		var v = 0.0
-		if kind == 0:
-			v = sin(phase * TAU)
-		elif kind == 1:
-			v = 1.0 if fmod(phase, 1.0) < 0.5 else -1.0
-			v *= 0.5
-		else:
-			v = rand_range(-1, 1)
-		var env = min(1.0, t * 30.0) * pow(1.0 - t, 1.6)
-		var iv = int(clamp(v * env * vol, -1, 1) * 32000)
-		data.append(iv & 0xff)
-		data.append((iv >> 8) & 0xff)
-	var st = AudioStreamSample.new()
-	st.format = AudioStreamSample.FORMAT_16_BITS
-	st.mix_rate = rate
-	st.stereo = false
-	st.data = data
-	return st
+const SND = ["step0", "step1", "step2", "csstep", "jump", "land", "landh", "cp", "fall", "respawn", "win", "crumble", "click", "hover", "swap", "crouch", "toggle"]
+const ACTIONS = [["fwd", "Move forward"], ["back", "Move back"], ["left", "Move left"], ["right", "Move right"], ["jump", "Jump"], ["sprint", "Sprint"], ["crouch", "Crouch"], ["respawn", "Respawn"], ["view", "Switch camera"]]
+const DEFAULT_KEYS = {"fwd": KEY_W, "back": KEY_S, "left": KEY_A, "right": KEY_D, "jump": KEY_SPACE, "sprint": KEY_SHIFT, "crouch": KEY_C, "respawn": KEY_R, "view": KEY_V}
+var tex_cache = {}
+
+func key_down(action):
+	var k = s.keys[action]
+	if action == "fwd" and Input.is_key_pressed(KEY_UP):
+		return true
+	if action == "back" and Input.is_key_pressed(KEY_DOWN):
+		return true
+	if action == "left" and Input.is_key_pressed(KEY_LEFT):
+		return true
+	if action == "right" and Input.is_key_pressed(KEY_RIGHT):
+		return true
+	return Input.is_key_pressed(k)
+
+func key_name(action):
+	return OS.get_scancode_string(s.keys[action]).to_upper()
+
+func tex(name):
+	if tex_cache.has(name):
+		return tex_cache[name]
+	var img = Image.new()
+	if img.load("res://textures/%s.png" % name) != OK:
+		return grid_texture()
+	var t = ImageTexture.new()
+	var fl = Texture.FLAG_REPEAT | Texture.FLAG_MIPMAPS
+	if s.filter:
+		fl |= Texture.FLAG_FILTER
+	t.create_from_image(img, fl)
+	tex_cache[name] = t
+	return t
 
 func _build_sounds():
-	sounds["click"] = _tone(520, 380, 0.07, 0.5, 1)
-	sounds["hover"] = _tone(900, 1000, 0.04, 0.18, 0)
-	sounds["jump"] = _tone(260, 520, 0.14, 0.45, 0)
-	sounds["land"] = _tone(140, 70, 0.09, 0.5, 2)
-	sounds["cp"] = _tone(660, 990, 0.35, 0.5, 0)
-	sounds["fall"] = _tone(400, 60, 0.45, 0.5, 1)
-	sounds["win"] = _tone(520, 1040, 0.7, 0.5, 0)
-	sounds["crumble"] = _tone(180, 90, 0.25, 0.4, 2)
-	sounds["swap"] = _tone(300, 600, 0.1, 0.35, 0)
+	for n in SND:
+		var f = File.new()
+		if f.open("res://sounds/%s.pcm" % n, File.READ) != OK:
+			continue
+		var data = f.get_buffer(f.get_len())
+		f.close()
+		var st = AudioStreamSample.new()
+		st.format = AudioStreamSample.FORMAT_16_BITS
+		st.mix_rate = 32000
+		st.stereo = false
+		st.data = data
+		sounds[n] = st
 
-func sfx(name):
+func sfx(name, pitch = 1.0, vol_db = 0.0):
+	if name == "step":
+		name = "step%d" % (randi() % 3)
 	if not sounds.has(name):
 		return
 	for p in players:
 		if not p.playing:
 			p.stream = sounds[name]
+			p.pitch_scale = pitch
+			p.volume_db = vol_db
 			p.play()
 			return
+
+func apply_graphics(vp):
+	OS.vsync_enabled = s.vsync
+	Engine.target_fps = int(s.fps_cap)
+	if vp:
+		vp.msaa = [Viewport.MSAA_DISABLED, Viewport.MSAA_2X, Viewport.MSAA_4X][clamp(int(s.msaa), 0, 2)]
 
 # ---------- tween helper (Godot 3) ----------
 func anim(node, prop, to, dur, trans = Tween.TRANS_CUBIC, ease_t = Tween.EASE_OUT, delay = 0.0, from = null):
