@@ -134,19 +134,19 @@ func _build_env():
 	var sky = ProceduralSky.new()
 	sky.texture_size = ProceduralSky.TEXTURE_SIZE_256
 	sky.sky_top_color = Color(0.36, 0.62, 0.92)
-	sky.sky_horizon_color = Color(0.78, 0.9, 0.98)
+	sky.sky_horizon_color = Color(0.70, 0.85, 0.97)
 	sky.sky_curve = 0.18
-	sky.ground_bottom_color = Color(0.13, 0.16, 0.25)
-	sky.ground_horizon_color = Color(0.65, 0.78, 0.92)
+	sky.ground_bottom_color = Color(0.56, 0.70, 0.86)
+	sky.ground_horizon_color = Color(0.74, 0.85, 0.96)
 	sky.sun_energy = 0.9
 	env.background_sky = sky
-	env.ambient_light_color = Color(0.72, 0.74, 0.8)
-	env.ambient_light_energy = 1.0
-	env.ambient_light_sky_contribution = 0.4
+	env.ambient_light_color = Color(0.79, 0.78, 0.75)
+	env.ambient_light_energy = 0.9
+	env.ambient_light_sky_contribution = 0.15
 	env.fog_enabled = true
-	env.fog_color = Color(0.78, 0.88, 0.96)
-	env.fog_depth_begin = 90.0
-	env.fog_depth_end = 320.0
+	env.fog_color = Color(0.70, 0.83, 0.95)
+	env.fog_depth_begin = 150.0
+	env.fog_depth_end = 480.0
 	var we = WorldEnvironment.new()
 	we.environment = env
 	add_child(we)
@@ -163,7 +163,7 @@ func _build_env():
 	add_child(water)
 	var sun = DirectionalLight.new()
 	sun.rotation_degrees = Vector3(-52, -35, 0)
-	sun.light_energy = 1.05
+	sun.light_energy = 1.15
 	sun.shadow_enabled = false
 	add_child(sun)
 	sunl = sun
@@ -183,13 +183,13 @@ func _mat(texname, col, emit = 0.0, scale = 0.5):
 	return m
 
 func _build_mats():
-	mats["start"] = _mat("studs", Color("c3c3c7"), 0.0, 0.45)
+	mats["start"] = _mat("studs", Color("cbc6bb"), 0.0, 0.45)
 	mats["beam"] = _mat("studs", Color("d0342c"), 0.0, 0.25)
 	mats["moving"] = _mat("studs", Color("a9b4bd"), 0.0, 0.25)
 	mats["crumble"] = _mat("studs", Color("e8d25a"), 0.0, 0.25)
 	mats["checkpoint"] = _mat("studs", Color("cfe8d2"), 0.0, 0.25)
 	mats["finish"] = _mat("studs", Color("e6cf8a"), 0.15, 0.25)
-	mats["stair"] = _mat("studs", Color("a0a0a5"), 0.0, 0.45)
+	mats["stair"] = _mat("studs", Color("b3ada2"), 0.0, 0.45)
 	mats["rare"] = _mat("studs", Color("d8c9a8"), 0.0, 0.25)
 	mats["wall"] = _mat("concrete", Color("5c5c61"), 0.0, 0.25)
 	mats["lava"] = _mat("lava", Color(1, 1, 1), 0.0, 0.6)
@@ -208,7 +208,7 @@ func _plat_mat(d, i):
 	var rng = mats["_rng"]
 	var r = rng.randf()
 	if r < 0.66:
-		return _mat("studs", Color("c3c3c7"), 0.0, 0.45)
+		return _mat("studs", Color("cbc6bb"), 0.0, 0.45)
 	elif r < 0.78:
 		return _mat("studs", Color("cfc6b2"), 0.0, 0.25)
 	elif r < 0.9:

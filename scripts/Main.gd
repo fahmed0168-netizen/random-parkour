@@ -21,6 +21,7 @@ var st_phase = 0
 var np_deaths0 = 0
 var botlvl = ""
 var tour_dir = ""
+var tour_late = false
 var tour_list = []
 var tour_i = 0
 var tour_t = 0.0
@@ -47,6 +48,8 @@ func _ready():
 			botlvl = a.substr(6)
 		if a.begins_with("--tour="):
 			tour_dir = a.substr(7)
+		if a == "--tourlate":
+			tour_late = true
 		if a.begins_with("--seed="):
 			botseed = int(a.substr(7))
 		if a.begins_with("--crouchtest="):
@@ -304,7 +307,8 @@ func _tour(delta):
 	if game == null:
 		start_game({"id": "hard", "name": "HARD", "diff": 7.0, "count": 90, "levels": 14, "cps": 4, "moving": false, "crumble": true, "color": Color("d0524a"), "seed": 7, "hazards": "all"})
 		var want = []
-		for i in range(game.course.plats.size()):
+		var first = int(game.course.plats.size() * 0.55) if tour_late else 0
+		for i in range(first, game.course.plats.size()):
 			var d = game.course.plats[i]
 			var key = d.get("kind", "")
 			if key in ["box", "lowbox", "wallside", "step", "turn", "walk", "gap"] and not (key in want):
