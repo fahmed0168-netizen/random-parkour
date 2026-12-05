@@ -48,6 +48,12 @@ var fps_lbl
 var hp_card
 var hp_bar
 var hp_lbl
+var lvl_lbl
+var lives_lbl
+var studs_lbl
+var evt_card
+var evt_name
+var evt_text
 var stam_card
 var stam_bar
 var npc_card
@@ -1099,6 +1105,36 @@ func _build_hud():
 	vh.add_child(hp_lbl)
 	hp_card.add_child(_pad(vh, 14, 7, 14, 8))
 	hud.add_child(hp_card)
+	# stage / lives / studs (top-left, under the health card)
+	var c3 = _card()
+	c3.rect_position = Vector2(16, 186)
+	var v3 = VBoxContainer.new()
+	v3.add_constant_override("separation", -1)
+	v3.add_child(_lbl("STAGE", 11, Color("8b8178"), false, 5, Label.ALIGN_LEFT))
+	lvl_lbl = _lbl("1", 24, Color("e4d9cd"), true, 1, Label.ALIGN_LEFT)
+	v3.add_child(lvl_lbl)
+	lives_lbl = _lbl("LIVES 5", 12, Color("e0a44a"), false, 3, Label.ALIGN_LEFT)
+	v3.add_child(lives_lbl)
+	studs_lbl = _lbl("STUDS 0", 12, Color("c9a24a"), false, 3, Label.ALIGN_LEFT)
+	v3.add_child(studs_lbl)
+	c3.add_child(_pad(v3, 14, 8, 20, 9))
+	hud.add_child(c3)
+	# event banner (top center, under the chaser card)
+	evt_card = _card()
+	evt_card.set_anchors_and_margins_preset(Control.PRESET_CENTER_TOP)
+	evt_card.margin_left = -230
+	evt_card.margin_right = 230
+	evt_card.margin_top = 80
+	evt_card.margin_bottom = 148
+	var ve = VBoxContainer.new()
+	ve.add_constant_override("separation", 0)
+	evt_name = _lbl("", 22, Color("ffb347"), true, 4)
+	ve.add_child(evt_name)
+	evt_text = _lbl("", 13, Color("cfc6bd"), false, 2)
+	ve.add_child(evt_text)
+	evt_card.add_child(_pad(ve, 18, 8, 18, 10))
+	evt_card.modulate.a = 0.0
+	hud.add_child(evt_card)
 	# stamina bar (bottom center)
 	stam_card = _card()
 	stam_card.set_anchors_and_margins_preset(Control.PRESET_CENTER_BOTTOM)
@@ -1145,9 +1181,31 @@ func show_hud(total_cps, npc_on = false, endless = false):
 	stam_bar.value = 100.0
 	stam_card.modulate.a = 0.0
 	npc_card.visible = npc_on
+	lvl_lbl.text = "1"
+	lives_lbl.text = "LIVES 5"
+	studs_lbl.text = "STUDS 0"
+	evt_card.modulate.a = 0.0
 	if endless:
 		cp_lbl.text = "SCORE 0"
 	toast("READY", Color("d8cfc4"))
+
+func hud_stats(level, lives, studs):
+	lvl_lbl.text = str(level)
+	lives_lbl.text = "LIVES %d" % lives
+	if lives <= 1:
+		lives_lbl.add_color_override("font_color", Color("e0574a"))
+	elif lives <= 2:
+		lives_lbl.add_color_override("font_color", Color("e0954a"))
+	else:
+		lives_lbl.add_color_override("font_color", Color("e0a44a"))
+	studs_lbl.text = "STUDS %d" % studs
+
+func event_card(name, text):
+	evt_name.text = name
+	evt_text.text = text
+	evt_card.modulate.a = 0.0
+	G.anim(evt_card, "modulate:a", 1.0, 0.25)
+	G.anim(evt_card, "modulate:a", 0.0, 0.6, Tween.TRANS_CUBIC, Tween.EASE_IN, 4.0, 1.0)
 
 func hud_vitals(hp, stamina, sliding):
 	hp_bar.value = hp
@@ -1161,7 +1219,7 @@ func npc_update(state, t):
 	if not npc_card.visible:
 		return
 	if state == "wait":
-		npc_lbl.text = "NPC IN %d:%02d" % [int(t) / 60, int(t) % 60]
+		npc_lbl.text = "CHASE IN %d:%02d" % [int(t) / 60, int(t) % 60]
 		npc_lbl.add_color_override("font_color", Color("e4d9cd"))
 	elif state == "rush":
 		npc_lbl.text = "IT'S COMING!"

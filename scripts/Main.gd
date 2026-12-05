@@ -75,12 +75,16 @@ func start_game(p, keep_seed = false):
 	game.connect("respawned", self, "_on_respawn")
 	game.connect("message", self, "_on_msg")
 	game.connect("hurt", self, "_on_hurt")
+	game.connect("event", self, "_on_event")
 	ui.hide_all()
 	ui.show_hud(game.course.cps.size(), game.npc_on, game.endless)
 	Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
 
 func _on_msg(t):
 	ui.toast(t, Color("d8cfc4"))
+
+func _on_event(name, text):
+	ui.event_card(name, text)
 
 func _on_cp(i, total):
 	ui.toast("CHECKPOINT %d / %d" % [i, total], Color("c9a24a"))
@@ -260,7 +264,9 @@ func _hazshot(delta):
 		game.player.translation = game.course.plats[1].pos + Vector3(0, 0.3, 0)
 		game.yaw = atan2(-(game.course.plats[2].pos.x), -(game.course.plats[2].pos.z))
 		game.hp = 100
-		game.npc_node.translation = game.course.plats[0].pos + Vector3(0, 1.6, 0) if game.npc_node else Vector3.ZERO
+		for c in game.chasers:
+			if c.node:
+				c.node.translation = game.course.plats[max(0, game.best_idx - 5)].pos + Vector3(0, 1.8, 0)
 	if hz_t > 3.4:
 		_snap("21_npc")
 		print("HAZ hp=", game.hp, " npc=", game.npc_state)
@@ -279,6 +285,7 @@ func _process(delta):
 		_nptest(delta)
 	if game and not paused:
 		ui.hud_update(game.elapsed, game.falls, game.progress, game.active_cp + 1, game.cp_list.size(), game.endless, game.score)
+		ui.hud_stats(game.level_now, game.lives, game.studs)
 		ui.hud_vitals(game.hp, game.player.stamina, game.player.sliding)
 		ui.npc_update(game.npc_state, game.npc_t)
 	if shots_dir != "":

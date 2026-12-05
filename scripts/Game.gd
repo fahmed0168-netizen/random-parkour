@@ -9,6 +9,7 @@ signal respawned(falls)
 signal started
 signal message(text)
 signal hurt(amount)
+signal event(name, text)
 
 const PlatformScript = preload("res://scripts/Platform.gd")
 const PlayerScript = preload("res://scripts/Player.gd")
@@ -62,6 +63,18 @@ var npc_idx = 0
 var npc_speed = 16.0
 var npc_honk_t = 0.0
 var base_fov = 75.0
+# v1.3 run state: stages, lives, studs, chasers and random events
+var lives = 5
+var studs = 0
+var level_now = 1
+var chasers = []
+var chaser_wave = 0
+var studs_nodes = []
+var event_t = 60.0
+var event_kind = ""
+var event_dur = 0.0
+var still_t = 0.0
+var head_t = 0.0
 
 func _ready():
 	endless = params.get("id", "") == "endless"
@@ -75,6 +88,13 @@ func _ready():
 	else:
 		course = Gen.generate(params)
 		cp_list = course.cps
+	if OS.get_cmdline_args().has("--plan"):
+		for i in range(course.plats.size()):
+			var pp2 = course.plats[i]
+			var pn = []
+			for pr in pp2.get("props", []):
+				pn.append(pr.t)
+			print("PLAN ", i, " ", pp2.type, " lv", pp2.get("level", 0), " pos", pp2.pos, " size", pp2.size, " gap", pp2.get("gap", 0.0), " props", pn, " lavas", pp2.get("lavas", []).size(), " kind=", pp2.get("kind", "?"), " prevceil=", pp2.get("x", 0))
 	_build_env()
 	_build_mats()
 	_build_course()
@@ -84,18 +104,22 @@ func _ready():
 	var first = course.plats[1].pos - course.plats[0].pos
 	yaw = atan2(-first.x, -first.z)
 	base_fov = G.s.fov
+	lives = 5
+	studs = 0
+	level_now = 1
 	if npc_on:
 		npc_state = "wait"
-		npc_t = 45.0 if endless else (14.0 + float(params.count) * 0.45)
+		npc_t = 22.0 if endless else (14.0 + float(params.count) * 0.45)
+	else:
+		npc_state = "off"
 
 func _endless_d(i):
 	return clamp(gen_d0 + float(i) * 0.0045, 0.0, 1.0)
 
 func _endless_step(i):
-	var is_cp = (i % 8 == 0)
-	var item = Gen.step(gen_state, i, _endless_d(i), false, is_cp)
-	if is_cp:
-		cp_list.append(i)
+	var item = Gen.stepk(gen_state)
+	if item.type == "checkpoint":
+		cp_list.append(gen_state.plats.size() - 1)
 	course_kill_update()
 	return item
 
@@ -154,6 +178,9 @@ func _build_mats():
 	mats["crumble"] = _mat("plastic", Color("e8d25a"))
 	mats["checkpoint"] = _mat("plastic", Color("4fd08a"))
 	mats["finish"] = _mat("plastic", G.GOLD, 0.25, 0.4)
+	mats["stair"] = _mat("plastic", Color("9aa7b8"))
+	mats["rare"] = _mat("plastic", Color("b07cc6"), 0.15, 0.4)
+	mats["wall"] = _mat("plastic", Color("6f7b8c"), 0.0, 0.4)
 	mats["lava"] = _mat("lava", Color(1, 1, 1), 0.0, 0.6)
 	mats["lava"].emission_enabled = true
 	mats["lava"].emission = Color(0.9, 0.25, 0.0)
@@ -184,7 +211,15 @@ func _spawn_plat(i):
 	var d = course.plats[i]
 	var p = KinematicBody.new()
 	p.set_script(PlatformScript)
-	p.setup(d, _plat_mat(d, i), mats["lava"], mats["spinner"])
+	p.setup(d, _plat_mat(d, i), mats["lava"], mats["spinner"], mats["wall"])
+	if i > 2 and not d.has("hazard"):
+		var r = G.rng.randf()
+		if r < 0.22:
+			_add_stud(d.pos + Vector3(0, d.size.y * 0.5, 0), 5)
+		elif r < 0.27:
+			_add_stud(d.pos + Vector3(0, d.size.y * 0.5, 0), 20)
+		elif r < 0.28:
+			_add_stud(d.pos + Vector3(0, d.size.y * 0.5, 0), 100)
 	add_child(p)
 	while plats.size() <= i:
 		plats.append(null)
@@ -291,6 +326,7 @@ func _build_player():
 	add_child(player)
 	player.translation = course.plats[0].pos + Vector3(0, 0.15, 0)
 	player.connect("landed", self, "_on_landed")
+	player.connect("bonked", self, "_on_head_bonk")
 	player.bot = bot
 
 func _build_camera():
@@ -373,17 +409,16 @@ func damage(amount, kind):
 		_die(kind)
 
 func _die(kind):
-	if endless:
+	lives -= 1
+	_chaser_clear()
+	emit_signal("message", "OOF")
+	if lives <= 0:
 		done = true
 		player.enabled = false
-		if npc_node:
-			npc_node.queue_free()
-			npc_node = null
 		G.sfx("landh", 0.8)
 		emit_signal("game_over", score, falls)
 	else:
 		hp = 100.0
-		emit_signal("message", "OOF")
 		_do_respawn()
 
 func _fell(manual = false):
@@ -431,92 +466,285 @@ func _do_respawn():
 func respawn(manual = false):
 	_fell(manual)
 
-# ---------- NPC chaser ----------
-func _npc_spawn():
-	npc_state = "rush"
-	npc_wave += 1
-	npc_speed = min(20.0, 16.0 + 0.5 * float(npc_wave))
-	npc_idx = 0
-	npc_node = Sprite3D.new()
-	npc_node.texture = G.tex(NPC_TEX[G.rng.randi() % NPC_TEX.size()])
-	npc_node.billboard = SpatialMaterial.BILLBOARD_ENABLED
-	npc_node.pixel_size = 0.0125
-	npc_node.shaded = false
-	npc_node.alpha_cut = SpriteBase3D.ALPHA_CUT_OPAQUE_PREPASS
-	npc_node.modulate = Color(1, 1, 1)
-	add_child(npc_node)
-	npc_node.translation = course.plats[0].pos + Vector3(0, 1.6, 0)
-	G.sfx("siren")
-	emit_signal("message", "IT'S COMING")
+# ---------- studs ----------
+func _add_stud(pos, val):
+	var mi = MeshInstance.new()
+	var cm = CubeMesh.new()
+	cm.size = Vector3(0.42, 0.42, 0.42)
+	mi.mesh = cm
+	var m = SpatialMaterial.new()
+	m.albedo_color = Color(1.0, 0.74, 0.16)
+	m.emission_enabled = true
+	m.emission = Color(1.0, 0.6, 0.1)
+	m.emission_energy = 0.45
+	mi.material_override = m
+	mi.rotation_degrees = Vector3(0, randf() * 45.0, 0)
+	add_child(mi)
+	mi.translation = pos + Vector3(0, 1.0, 0)
+	studs_nodes.append({"node": mi, "val": val})
 
-func _npc_despawn():
-	if npc_node:
-		npc_node.queue_free()
-		npc_node = null
-	npc_state = "wait"
-	if endless:
-		npc_t = max(18.0, 45.0 * pow(0.9, npc_wave))
+func _studs_think(delta):
+	var pp = player.translation
+	for st in studs_nodes.duplicate():
+		if st.node == null:
+			studs_nodes.erase(st)
+			continue
+		st.node.rotation_degrees.y += 90.0 * delta
+		if st.node.translation.distance_to(pp + Vector3(0, 1.0, 0)) < 1.5:
+			studs += st.val
+			G.sfx("cp", rand_range(1.3, 1.5), -5.0)
+			st.node.queue_free()
+			studs_nodes.erase(st)
+
+# ---------- chasers ----------
+# Modelled on the game's threat list: chasers spawn behind you along the course
+# (or ahead of you, for the one that comes from the far end), they charge when
+# they can see you, and you hide from them by breaking their line of sight.
+# Aggressive chasers ignore cover, get a head start and leave after a while.
+const CHASER_KINDS = ["smirk", "sheet", "fan", "bolt", "snail", "hop"]
+
+func _chaser_spawn(aggro = false):
+	var kind = "aggro" if aggro else CHASER_KINDS[G.rng.randi() % CHASER_KINDS.size()]
+	var ahead = false
+	if not aggro and kind == "fan" and G.rng.randf() < 0.35:
+		ahead = true
+	var node = Sprite3D.new()
+	node.texture = G.tex("chase_" + kind)
+	node.billboard = SpatialMaterial.BILLBOARD_ENABLED
+	node.pixel_size = 0.014
+	node.shaded = false
+	node.alpha_cut = SpriteBase3D.ALPHA_CUT_OPAQUE_PREPASS
+	add_child(node)
+	var base = 15.0
+	match kind:
+		"fan":
+			base = 19.0
+		"bolt":
+			base = 12.0
+		"snail":
+			base = 18.0
+		"hop":
+			base = 15.0
+		"sheet":
+			base = 14.0
+		"aggro":
+			base = 13.0
+	var c = {"kind": kind, "node": node, "idx": 0, "base": base,
+		"spd": base + 0.5 * float(chaser_wave), "t": 0.0, "aggro": aggro,
+		"dir": -1 if ahead else 1, "wob": randf() * TAU}
+	if ahead:
+		c.idx = min(course.plats.size() - 1, best_idx + 12)
 	else:
-		npc_state = "off"
+		c.idx = max(0, best_idx - 14)
+	node.translation = course.plats[c.idx].pos + Vector3(0, 1.8, 0)
+	chasers.append(c)
+	if aggro:
+		emit_signal("message", "AGGRESSIVE CHASER")
+		G.sfx("siren", 0.85)
+	else:
+		emit_signal("message", "CHASER INCOMING")
+		G.sfx("siren")
+	chaser_wave += 1
 
-func _npc_think(delta):
+func _chaser_clear():
+	for c in chasers:
+		if c.node:
+			c.node.queue_free()
+	chasers = []
+
+func _chaser_visible(c):
+	var from = c.node.translation
+	var to = player.translation + Vector3(0, 1.1, 0)
+	if from.distance_to(to) < 2.0:
+		return true
+	var hit = get_world().direct_space_state.intersect_ray(from, to, [player])
+	return hit.empty()
+
+func _chaser_walk(c, dist):
+	var last = course.plats.size() - 1
+	var left = dist
+	var guard = 0
+	while left > 0.0 and guard < 60:
+		guard += 1
+		var ni = c.idx + c.dir
+		if ni < 0 or ni > last:
+			break
+		var target = course.plats[ni].pos + Vector3(0, 1.8, 0)
+		var to = target - c.node.translation
+		var l = to.length()
+		if l <= left:
+			c.node.translation = target
+			c.idx = ni
+			left -= l
+		else:
+			c.node.translation += to / l * left
+			left = 0.0
+
+func _chaser_think(delta):
 	if not npc_on or done:
 		return
-	if npc_state == "wait":
-		npc_t -= delta
-		if npc_t <= 0.0:
-			_npc_spawn()
-	elif npc_state == "rush" and npc_node:
-		var pp = player.translation
-		# advance along platform centers
-		var last = course.plats.size() - 1
-		var move_left = npc_speed * delta
-		while move_left > 0.0 and npc_idx < last:
-			var target = course.plats[npc_idx + 1].pos + Vector3(0, 1.6, 0)
-			var to = target - npc_node.translation
+	var pp = player.translation
+	if chasers.empty():
+		npc_state = "wait"
+		if active_cp >= 0:
+			npc_t -= delta
+			if npc_t <= 0.0:
+				var aggro = level_now > 4 and G.rng.randf() < 0.16
+				_chaser_spawn(aggro)
+				npc_t = 9999.0
+		return
+	npc_state = "rush"
+	for c in chasers.duplicate():
+		if c.node == null:
+			chasers.erase(c)
+			continue
+		c.t += delta
+		c.wob += delta * 3.0
+		var dist_p = c.node.translation.distance_to(pp)
+		var vis = _chaser_visible(c)
+		var sp = c.spd
+		if c.kind == "bolt":
+			sp = 0.0 if c.t < 1.4 else min(27.0, c.base + (c.t - 1.4) * 3.2)
+		elif c.kind == "snail":
+			sp = c.base * (0.45 if (vis and dist_p < 9.0) else 1.0)
+		if c.aggro:
+			var to = (pp + Vector3(0, 1.0, 0)) - c.node.translation
 			var l = to.length()
-			if l <= move_left:
-				npc_node.translation = target
-				npc_idx += 1
-				move_left -= l
-			else:
-				npc_node.translation += to / l * move_left
-				move_left = 0.0
-		npc_node.translation.y += sin(OS.get_ticks_msec() * 0.012) * 0.02
-		npc_honk_t -= delta
-		if npc_honk_t <= 0.0:
-			npc_honk_t = rand_range(0.8, 1.6)
-			G.sfx("honk", rand_range(0.85, 1.2), -2.0)
-		# kill checks
-		var d = npc_node.translation.distance_to(pp + Vector3(0, 1.0, 0))
-		if d < 2.4:
+			if l > 0.01 and c.t > 2.5:
+				c.node.translation += to / l * min(sp, l / delta if delta > 0.0 else sp) * delta
+		elif vis and dist_p < 13.0:
+			# it can see you: charge straight at you
+			var to2 = (pp + Vector3(0, 1.0, 0)) - c.node.translation
+			var l2 = to2.length()
+			if l2 > 0.01:
+				c.node.translation += to2 / l2 * sp * delta
+		else:
+			_chaser_walk(c, sp * delta)
+		if c.kind == "hop":
+			c.node.translation.y = course.plats[c.idx].pos.y + 1.8 + abs(sin(c.wob)) * 1.2
+		elif c.kind == "aggro":
+			c.node.translation.y += sin(c.wob * 1.6) * 0.05
+		if c.kind == "sheet":
+			c.node.visible = dist_p < 20.0
+		# hidden? a wall between the chaser and you keeps you safe
+		var kill = false
+		if dist_p < 2.3:
+			kill = c.aggro or _chaser_visible(c)
+		elif dist_p < 20.0 and not c.aggro:
+			var hit = get_world().direct_space_state.intersect_ray(c.node.translation, pp + Vector3(0, 1.1, 0), [player])
+			if not hit.empty() and hit.position.distance_to(pp) < 1.2:
+				kill = true
+		if kill:
 			damage(9999.0, "npc")
-		elif d < 22.0:
-			var from = npc_node.translation
-			var to = pp + Vector3(0, 1.2, 0)
-			var hit = get_world().direct_space_state.intersect_ray(from, to, [player])
-			if hit.empty():
-				damage(9999.0, "npc")
-		# despawn at the end or far past the player
-		if npc_idx >= last or (endless and npc_idx > best_idx + 40):
-			_npc_despawn()
+			_chaser_clear()
+			return
+		# leaving
+		var last = course.plats.size() - 1
+		if c.kind == "fan" and (c.idx >= last or c.idx <= 0):
+			c.dir = -c.dir
+		elif c.aggro:
+			if c.t > 14.0:
+				_chaser_despawn_one(c)
+		elif c.idx >= last or c.idx < best_idx - 26 or c.t > 75.0:
+			_chaser_despawn_one(c)
+	if chasers.empty():
+		npc_state = "wait"
+		npc_t = max(14.0, 42.0 - float(level_now) * 0.7)
+
+func _chaser_despawn_one(c):
+	if c.node:
+		c.node.queue_free()
+	chasers.erase(c)
+
+# ---------- random events ----------
+const EVENTS = [
+	{"k": "hotfeet", "name": "HOT FEET", "txt": "WHY IS THE FLOOR SO HOT?! KEEP MOVING!!", "dur": 33.0},
+	{"k": "speed", "name": "SPEED UP!", "txt": "WHY ARE WE WALKING AGAIN?!", "dur": 57.0},
+	{"k": "lowgrav", "name": "LOW GRAVITY!", "txt": "GRAVITY OUTAGE IN SECTOR 7.", "dur": 57.0},
+	{"k": "fog", "name": "THE FOG", "txt": "THE FOG IS COMING.", "dur": 43.0},
+	{"k": "tax", "name": "TAX RETURN", "txt": "SINCE WHEN DO WE GET TAXED?", "dur": 6.0},
+]
+
+func _event_start():
+	var e = EVENTS[G.rng.randi() % EVENTS.size()]
+	event_kind = e.k
+	event_dur = e.dur
+	emit_signal("message", e.name)
+	emit_signal("event", e.name, e.txt)
+	if e.k == "tax":
+		studs += 150
+		G.sfx("cp", 1.2, -3.0)
+
+func _event_end():
+	event_kind = ""
+	event_dur = 0.0
+	player.speed_mul = 1.0
+	player.grav_mul = 1.0
+	env.fog_depth_end = 260.0
+
+func _events_think(delta):
+	event_t -= delta
+	if event_kind == "":
+		if event_t <= 0.0:
+			_event_start()
+			event_t = rand_range(55.0, 85.0)
+		return
+	event_dur -= delta
+	if event_kind == "hotfeet":
+		if Vector2(player.vel.x, player.vel.z).length() < 1.5:
+			still_t += delta
+			if still_t > 0.6:
+				still_t = 0.0
+				damage(1.5, "heat")
+		else:
+			still_t = 0.0
+	elif event_kind == "speed":
+		player.speed_mul = 1.35
+	elif event_kind == "lowgrav":
+		player.grav_mul = 0.65
+	elif event_kind == "fog":
+		env.fog_depth_end = 70.0
+	if event_dur <= 0.0:
+		_event_end()
+
+func _on_head_bonk(power):
+	if done:
+		return
+	head_t -= 0.0
+	damage(clamp(power * 0.35, 1.0, 6.0), "head")
 
 # ---------- endless upkeep ----------
+func _plat_under(pp):
+	var lo = max(0, best_idx - 4)
+	var hi = min(course.plats.size(), best_idx + 8)
+	for i in range(lo, hi):
+		if i >= plats.size() or plats[i] == null:
+			continue
+		var lp = plats[i].to_local(pp)
+		var sz = course.plats[i].size
+		if abs(lp.x) < sz.x * 0.5 + 0.35 and abs(lp.z) < sz.z * 0.5 + 0.35 and lp.y > -1.6 and lp.y < sz.y * 0.5 + 2.4:
+			return i
+	return -1
+
 func _endless_upkeep():
 	var pp = player.translation
 	# nearest platform index (tracks the player in every mode; used by hazard checks)
-	var cur = 0
+	var curn = _plat_under(pp)
+	var cur = curn
 	var bd = 1e9
-	var hi = course.plats.size() if endless else min(course.plats.size(), best_idx + 8)
-	for i in range(max(0, best_idx - 3), hi):
-		var d = pp - course.plats[i].pos
-		var dist = Vector2(d.x, d.z).length() + abs(d.y) * 0.5
-		if dist < bd:
-			bd = dist
-			cur = i
-	if cur > best_idx or (not endless and cur < best_idx and player.is_on_floor() and bd < 3.0):
+	if cur < 0:
+		cur = 0
+		var hi = course.plats.size() if endless else min(course.plats.size(), best_idx + 8)
+		for i in range(max(0, best_idx - 3), hi):
+			var d = pp - course.plats[i].pos
+			var dist = Vector2(d.x, d.z).length() + abs(d.y) * 0.5
+			if dist < bd:
+				bd = dist
+				cur = i
+	if cur > best_idx or (not endless and curn >= 0 and cur < best_idx and player.is_on_floor()):
 		best_idx = cur
 		score = max(score, best_idx)
+	level_now = max(1, int(course.plats[best_idx].get("level", 1)))
 	if not endless:
 		return
 	# generate ahead
@@ -524,7 +752,7 @@ func _endless_upkeep():
 		var i = course.plats.size()
 		_endless_step(i)
 		_spawn_plat(i)
-		if i % 8 == 0:
+		if course.plats[i].type == "checkpoint":
 			cp_flags[i] = _make_flag(course.plats[i].pos, Color("c0392b"))
 	# cull old platforms behind the player (never checkpoints / start)
 	for i in range(1, max(1, best_idx - 14)):
@@ -556,7 +784,7 @@ func _physics_process(delta):
 			var p = plats[i]
 			if p == null:
 				continue
-			if player.is_on_floor() and p.lava_rect != null and lava_t <= 0.0 and p.on_lava(pp):
+			if player.is_on_floor() and not p.lavas.empty() and lava_t <= 0.0 and p.on_lava(pp):
 				lava_t = 0.4
 				damage(15.0, "lava")
 			if p.spinner != null and invuln <= 0.0 and p.spinner_hit(pp + Vector3(0, 0.9, 0)):
@@ -564,7 +792,7 @@ func _physics_process(delta):
 				if Vector3(player.vel.x, 0, player.vel.z).dot(dir) > 0:
 					dir = -dir
 				player.vel += dir * 9.0 + Vector3(0, 5.5, 0)
-				damage(25.0, "spinner")
+				damage(15.0, "spinner")
 	# checkpoints + finish
 	if player.is_on_floor():
 		for k in range(cp_list.size()):
@@ -593,7 +821,9 @@ func _physics_process(delta):
 				player.enabled = false
 				G.sfx("win")
 				emit_signal("finished", elapsed, falls)
-	_npc_think(delta)
+	_events_think(delta)
+	_studs_think(delta)
+	_chaser_think(delta)
 	# progress
 	var best = progress
 	for i in range(max(0, best_idx - 2), min(best_idx + 4, course.plats.size())):
@@ -631,19 +861,20 @@ func _process(delta):
 var bot_stage = 0
 var bot_stage_idx = -1
 
+var dbg_t = 0.0
 func _bot_think():
 	var pp = player.translation
+	if OS.get_cmdline_args().has("--botdbg"):
+		dbg_t += get_physics_process_delta_time()
+		if dbg_t > 0.1:
+			dbg_t = 0.0
+			print("DBG idx=", bot_idx, " stage=", bot_stage, " pos=", pp, " vel=", player.vel, " floor=", player.is_on_floor(), " jump=", player.bot_jump, " slide=", player.sliding, " hs=", Vector2(player.vel.x, player.vel.z).length())
 	if OS.get_cmdline_args().has("--jumpdebug") and bot_idx == int(OS.get_cmdline_args()[-1]):
 		print("JB pos=", pp, " vel=", player.vel, " floor=", player.is_on_floor(), " stage=", bot_stage)
-	var cur = 0
-	var bd = 1e9
-	for i in range(course.plats.size()):
-		var d = pp - course.plats[i].pos
-		var dist = Vector2(d.x, d.z).length() + abs(d.y) * 0.5
-		if dist < bd:
-			bd = dist
-			cur = i
-	if player.is_on_floor():
+	var cur = _plat_under(pp)
+	if cur < 0:
+		cur = bot_idx
+	if player.is_on_floor() and cur >= 0:
 		bot_idx = max(bot_idx, cur)
 	if bot_stage_idx != bot_idx:
 		bot_stage_idx = bot_idx
@@ -664,6 +895,13 @@ func _bot_think():
 	var dir = aim - pp
 	dir.y = 0
 	var l = dir.length()
+	var hop_now = false
+	if l < 0.9 and player.is_on_floor():
+		# standing inside the next platform's footprint (a step up): hop and aim past it
+		hop_now = true
+		var nn = course.plats[min(tgt_i + 1, course.plats.size() - 1)].pos
+		dir = Vector3(nn.x - pp.x, 0, nn.z - pp.z)
+		l = dir.length()
 	if bot_stage == 0 and player.is_on_floor():
 		var cp_node = plats[bot_idx] if bot_idx < plats.size() else null
 		if cp_node != null:
@@ -693,11 +931,31 @@ func _bot_think():
 		dir = dir / l
 	player.bot_dir = dir
 	player.bot_run = false
-	player.bot_jump = (not player.is_on_floor()) and player.vel.y > 0.0
+	# hold jump through the rise: that is the full-height jump the gaps are sized for
+	player.bot_jump = hop_now or ((not player.is_on_floor()) and player.vel.y > 0.0)
+	# slide where the course asks for it: under a low structure, or into a slide gap
+	var want_slide = false
+	if course.plats[tgt_i].get("slide_gap", false):
+		want_slide = true
+	for k in [bot_idx, tgt_i]:
+		if k < course.plats.size() and k < plats.size() and plats[k] != null:
+			for pr in course.plats[k].get("props", []):
+				if pr.t == "ceil":
+					# slide only while inside the low structure, not past it
+					var lz = abs(plats[k].to_local(pp).z)
+					if lz < 3.4:
+						want_slide = true
+	player.bot_slide = want_slide
 	if player.is_on_floor() and l > 1.0:
 		var look = 0.10 + Vector2(player.vel.x, player.vel.z).length() * 0.022
+		var dh_next = course.plats[tgt_i].pos.y - course.plats[bot_idx].pos.y
+		if dh_next > 0.9:
+			look = max(look, 1.0)
 		var from = pp + dir * look + Vector3(0, 0.5, 0)
 		var to = from + Vector3(0, -1.5, 0)
-		var hit = get_world().direct_space_state.intersect_ray(from, to, [player])
+		var skip = [player]
+		if tnode != null:
+			skip.append(tnode)
+		var hit = get_world().direct_space_state.intersect_ray(from, to, skip)
 		if hit.empty() and Vector2(player.vel.x, player.vel.z).length() > 4.0:
 			player.bot_jump = true

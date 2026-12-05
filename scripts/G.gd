@@ -1,7 +1,7 @@
 extends Node
 # Global helpers: settings, fonts, styles, synthesized sounds, level table.
 
-const VERSION = "1.2.0"
+const VERSION = "1.3.0"
 const RED = Color("c0392b")
 const GOLD = Color("c9a24a")
 const TEXT = Color("cfc6bd")
@@ -9,11 +9,11 @@ const DIM = Color("8e857c")
 const CREAM = Color("efe6dd")
 
 const LEVELS = [
-	{"id": "easy", "name": "EASY", "tag": "WARM UP", "diff": 2.0, "count": 25, "cps": 4, "moving": false, "crumble": false, "color": Color("5fb3a3")},
-	{"id": "medium", "name": "MEDIUM", "tag": "KEEP YOUR BALANCE", "diff": 5.0, "count": 40, "cps": 3, "moving": true, "crumble": true, "color": Color("d9a441")},
-	{"id": "hard", "name": "HARD", "tag": "NO MERCY", "diff": 9.0, "count": 60, "cps": 2, "moving": true, "crumble": true, "color": Color("d0524a")},
+	{"id": "easy", "name": "EASY", "tag": "WARM UP", "diff": 2.0, "count": 25, "levels": 4, "cps": 4, "moving": false, "crumble": false, "color": Color("5fb3a3")},
+	{"id": "medium", "name": "MEDIUM", "tag": "KEEP YOUR BALANCE", "diff": 5.0, "count": 40, "levels": 7, "cps": 3, "moving": true, "crumble": true, "color": Color("d9a441")},
+	{"id": "hard", "name": "HARD", "tag": "NO MERCY", "diff": 9.0, "count": 60, "levels": 10, "cps": 2, "moving": true, "crumble": true, "color": Color("d0524a")},
 	{"id": "custom", "name": "CUSTOM", "tag": "BUILD YOUR OWN", "diff": 5.0, "count": 40, "cps": 3, "moving": true, "crumble": true, "color": Color("8e7cc3")},
-	{"id": "endless", "name": "ENDLESS", "tag": "HOW FAR CAN YOU GO", "diff": 3.0, "count": 30, "cps": 0, "moving": true, "crumble": true, "color": Color("e07b39")},
+	{"id": "endless", "name": "ENDLESS", "tag": "HOW FAR CAN YOU GO", "diff": 3.0, "count": 30, "levels": 0, "cps": 1, "moving": true, "crumble": true, "color": Color("e07b39")},
 ]
 
 var s = {

@@ -3,6 +3,7 @@ extends KinematicBody
 
 signal jumped
 signal landed(impact)
+signal bonked(power)
 
 const CROUCH = 4.0
 const WALK = 10.0
@@ -43,6 +44,8 @@ var cap
 var step_acc = 0.0
 var prev_vy = 0.0
 var first_person = false
+var speed_mul = 1.0
+var grav_mul = 1.0
 
 func _ready():
 	cs = CollisionShape.new()
@@ -191,13 +194,17 @@ func _physics_process(delta):
 		if want_slide and not crouching and on_floor and stamina > SLIDE_MIN and Vector2(vel.x, vel.z).length() > 5.0:
 			_start_slide()
 	# ----- horizontal move -----
-	var speed = CROUCH if crouching else WALK
+	var speed = (CROUCH if crouching else WALK) * speed_mul
 	var target = move * speed
 	var accel = 70.0 if on_floor else 26.0
 	if move.length() < 0.01 and not on_floor:
 		accel = 6.0
 	if not sliding:
 		var h = Vector3(vel.x, 0, vel.z)
+		if not on_floor and h.length() > speed + 0.5 and move.length() > 0.01 and h.normalized().dot(move.normalized()) > 0.5:
+			# keep slide-jump momentum in the air (the bot may still steer a plain jump)
+			if not bot or h.length() > 11.0:
+				accel = 0.0
 		h = _approach(h, target, accel * delta)
 		vel.x = h.x
 		vel.z = h.z
@@ -220,9 +227,9 @@ func _physics_process(delta):
 			_end_slide()  # slide-jump keeps the momentum already in vel
 		emit_signal("jumped")
 		G.sfx("jump", rand_range(0.95, 1.05))
-	vel.y -= GRAV * delta
+	vel.y -= GRAV * grav_mul * delta
 	if vel.y > 0.0 and not jump_now:
-		vel.y -= GRAV * 1.2 * delta
+		vel.y -= GRAV * 1.2 * grav_mul * delta
 	vel.y = max(vel.y, -55.0)
 	if ride != Vector3.ZERO:
 		global_translate(ride)
@@ -248,6 +255,12 @@ func _physics_process(delta):
 			if o and c.normal.y > 0.6 and o.has_method("step_on"):
 				o.step_on()
 				ride = o.frame_delta
+	# head impact: clipping a low ceiling while rising costs a little health, never kills
+	for i in range(get_slide_count()):
+		var hc = get_slide_collision(i)
+		if hc.normal.y < -0.6 and prev_vy > 1.0:
+			emit_signal("bonked", prev_vy)
+			break
 	if is_on_floor() and not was_floor:
 		var impact = -prev_vy
 		emit_signal("landed", impact)
